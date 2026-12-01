@@ -13,6 +13,10 @@
   <img src="https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square" alt="PRs Welcome">
 </p>
 
+<p align="center">
+  <a href="https://trendshift.io/repositories/27720?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-27720" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/27720/daily?language=Elixir" alt="T0ha%2Fcamelot | Trendshift" width="250" height="55"/></a>
+</p>
+
 🏰 Camelot AI runs Claude Code, Kimi Code, Codex and Antigravity on your GitHub issues, each in
 its own container. The agent posts a plan on the issue, and nothing is written until
 you approve it. Runs are scheduled around your usage limits, and nothing merges
@@ -114,6 +118,7 @@ Key environment variables (see `config/runtime.exs` for full details):
 | `PORT` | HTTP port (default: 4000) | No |
 | `POOL_SIZE` | Database pool size (default: 10) | No |
 | `REGISTRATION_ENABLED` | When `false`, new sign-ups are blocked; existing users can still sign in (default: `true`) | No |
+| `MAGIC_LINK_ENABLED` | When `false`, email magic-link sign-in is disabled (requests, mailed links and the sign-in form); GitHub login remains. Make sure the GitHub App is configured first (default: `true`) | No |
 | `GITHUB_APP_*` | GitHub App integration (`GITHUB_APP_ID`, `_SLUG`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_PRIVATE_KEY_B64`, `_WEBHOOK_SECRET`) — see [`docs/self-hosting/github-app.md`](docs/self-hosting/github-app.md) | No (opt-in per deployment) |
 
 ### Bootstrapping users
