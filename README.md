@@ -13,6 +13,10 @@
   <img src="https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square" alt="PRs Welcome">
 </p>
 
+<p align="center">
+  <a href="https://trendshift.io/repositories/27720?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-27720" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/27720/daily?language=Elixir" alt="T0ha%2Fcamelot | Trendshift" width="250" height="55"/></a>
+</p>
+
 🏰 Camelot AI runs Claude Code, Kimi Code and Codex on your GitHub issues, each in
 its own container. The agent posts a plan on the issue, and nothing is written until
 you approve it. Runs are scheduled around your usage limits, and nothing merges
@@ -101,6 +105,11 @@ Visit [`localhost:4000`](http://localhost:4000).
 See [Get Started](https://docs.camelotai.tech/cloud/get-started) (source:
 [`docs/cloud/get-started.md`](docs/cloud/get-started.md)) for a full
 walkthrough from first login to your first merged PR.
+
+**Coming from another tool?** Moving to Camelot AI takes about 10 minutes:
+see the guides for [Vibe Kanban](https://docs.camelotai.tech/migration/from-vibe-kanban),
+[Cline Kanban](https://docs.camelotai.tech/migration/from-cline-kanban) and
+[GitHub Copilot coding agent](https://docs.camelotai.tech/migration/from-copilot-coding-agent).
 
 ## Configuration
 
