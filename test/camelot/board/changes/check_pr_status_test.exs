@@ -283,8 +283,8 @@ defmodule Camelot.Board.Changes.CheckPrStatusTest do
       refute CheckPrStatus.ci_failing?([check_run("completed", "skipped")])
     end
 
-    test "completed cancelled is failing" do
-      assert CheckPrStatus.ci_failing?([check_run("completed", "cancelled")])
+    test "completed cancelled is not failing" do
+      refute CheckPrStatus.ci_failing?([check_run("completed", "cancelled")])
     end
 
     test "completed timed_out is failing" do

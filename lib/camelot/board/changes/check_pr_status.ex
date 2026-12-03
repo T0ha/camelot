@@ -518,15 +518,15 @@ defmodule Camelot.Board.Changes.CheckPrStatus do
     pr["mergeable"] == false and pr["mergeable_state"] == "dirty"
   end
 
-  @failing_conclusions ~w(failure timed_out action_required cancelled)
+  @failing_conclusions ~w(failure timed_out action_required)
 
   @doc """
   True if any completed check run failed.
 
-  Only `status == "completed"` runs are considered — `in_progress`/
-  `queued` runs have `conclusion == nil` and must not trigger, since
-  CI still running isn't CI failing. `cancelled` is included because a
-  cancelled run at a fixed head sha never reruns on its own.
+  Only failed conclusions that give the agent something actionable are
+  considered. Cancelled runs are ignored: they are commonly superseded
+  by a later push, and retrying the task cannot repair a cancelled run.
+  `in_progress`/`queued` runs have no conclusion and do not trigger.
   """
   @spec ci_failing?([map()]) :: boolean()
   def ci_failing?(check_runs) do
