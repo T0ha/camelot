@@ -3,7 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="🏰 Camelot AI documentation" />
+    <meta name="description" content={meta_description(assigns)} />
+    <link rel="canonical" href={canonical_url(assigns)} />
+    <meta property="og:title" content={assigns[:page_title] || "🏰 Camelot AI Docs"} />
+    <meta property="og:description" content={meta_description(assigns)} />
+    <meta property="og:url" content={canonical_url(assigns)} />
+    <meta property="og:type" content={og_type(assigns)} />
+    <meta property="og:site_name" content="Camelot AI Docs" />
+    <meta name="twitter:card" content="summary" />
     <title>
       {[assigns[:page_title], "🏰 Camelot AI Docs"] |> Enum.reject(&is_nil/1) |> Enum.join(" · ")}
     </title>

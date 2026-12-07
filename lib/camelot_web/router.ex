@@ -51,6 +51,8 @@ defmodule CamelotWeb.Router do
     pipe_through :docs
 
     get "/", DocsController, :index
+    get "/sitemap.xml", DocsController, :sitemap
+    get "/llms.txt", DocsController, :llms
     get "/*path", DocsController, :show
   end
 
