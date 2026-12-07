@@ -5,7 +5,7 @@ defmodule Camelot.Accounts.UserCredentials do
 
   Separate from `Camelot.Accounts.Credential` because that module is
   Ash DSL only. It is the read side of the same constraint
-  `CamelotWeb.Onboarding.claude_token?/1` documents: `Credential` runs
+  `CamelotWeb.Onboarding.agent_key?/1` documents: `Credential` runs
   with `authorizers: []`, so the `user_id` filter in `held_kinds/1`
   *is* the access control — never drop it. Only `:kind` is selected,
   so the encrypted `:value` is never decrypted to answer a question

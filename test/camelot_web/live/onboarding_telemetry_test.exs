@@ -156,6 +156,71 @@ defmodule CamelotWeb.OnboardingTelemetryTest do
     assert Enum.count(all_captured("onboarding_step_completed", user.id)) == 1
   end
 
+  # The in-guide key form replaces a hand-off to /profile/api-keys that
+  # only ever showed up as a `$pageview`, so its impression is the
+  # denominator of the key step.
+  test "the in-guide key form reports its impression", %{conn: conn, user: user} do
+    {:ok, _view, _html} = live(conn, ~p"/projects")
+
+    assert [%{properties: properties}] = all_captured("credential_form_viewed", user.id)
+    assert properties.source == "onboarding_guide"
+  end
+
+  test "no key form impression once an agent key exists", %{conn: conn, user: user} do
+    {:ok, _credential} =
+      Ash.create(Credential, %{kind: :kimi_api_key, value: "sk-kimi", user_id: user.id})
+
+    {:ok, _view, _html} = live(conn, ~p"/projects")
+
+    assert all_captured("credential_form_viewed", user.id) == []
+  end
+
+  test "a key saved in the guide completes the step", %{conn: conn, user: user} do
+    {:ok, view, _html} = live(conn, ~p"/projects")
+
+    submit_key(view, "claude_api_key", "sk-ant-test")
+
+    assert [%{properties: properties}] = all_captured("onboarding_step_completed", user.id)
+    assert properties.step == "claude_token"
+    assert properties["$set"]["has_claude_token"] == true
+  end
+
+  test "an OpenAI key saved in the guide completes the step", %{conn: conn, user: user} do
+    {:ok, view, _html} = live(conn, ~p"/projects")
+
+    submit_key(view, "openai_api_key", "sk-openai")
+
+    assert [%{properties: %{step: "claude_token"}}] =
+             all_captured("onboarding_step_completed", user.id)
+  end
+
+  # Nothing said that a submitted key was rejected. The failure carries
+  # the kind and which fields failed — never the value itself.
+  test "a rejected key is captured with bounded properties", %{conn: conn, user: user} do
+    {:ok, view, _html} = live(conn, ~p"/projects")
+
+    submit_key(view, "openai_api_key", "")
+
+    assert [%{properties: properties}] = all_captured("credential_add_failed", user.id)
+    assert properties.kind == "openai_api_key"
+    assert properties.fields == ["value"]
+    refute Map.has_key?(properties, :value)
+    assert all_captured("onboarding_step_completed", user.id) == []
+  end
+
+  test "a forged kind is captured as unknown, not echoed", %{conn: conn, user: user} do
+    {:ok, view, _html} = live(conn, ~p"/projects")
+
+    render_submit(view, "onboarding_credential_save", %{
+      "credential" => %{"kind" => "<script>", "value" => "sk-secret"}
+    })
+
+    assert [%{properties: properties}] = all_captured("credential_add_failed", user.id)
+    assert properties.kind == "unknown"
+    assert properties.fields == ["kind"]
+    refute inspect(properties) =~ "sk-secret"
+  end
+
   # The guide is just as often finished across a navigation as inside
   # one — connecting the App redirects to /profile/github, saving a project
   # pushes to /projects — and a fresh mount reaches completion through
@@ -201,6 +266,14 @@ defmodule CamelotWeb.OnboardingTelemetryTest do
       })
 
     :ok
+  end
+
+  defp submit_key(view, kind, value) do
+    view
+    |> form("#onboarding-credential-form", %{
+      "credential" => %{"kind" => kind, "value" => value}
+    })
+    |> render_submit()
   end
 
   defp captured(event), do: Enum.find(PostHog.Test.all_captured(), &(&1.event == event))

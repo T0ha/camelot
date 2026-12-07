@@ -117,12 +117,24 @@ step permanently, and count the inviter as signing up once per invite.
 | `onboarding_step_completed` | `step` |
 | `onboarding_dismissed` | `steps_total`, `steps_done`, `next_step`, `via` (`close \| step_click`) |
 | `onboarding_completed` | `steps_total`, `steps_done`, `next_step`, `duration_since_signup_s` |
+| `credential_form_viewed` | `source` (`onboarding_guide`) |
+| `credential_add_failed` | `kind` (`claude_api_key \| openai_api_key \| kimi_api_key \| unknown`), `fields` (failed field names, e.g. `["value"]`), `source` |
 
 `onboarding_shown`, `onboarding_step_completed` and
 `onboarding_completed` also set the person properties
 `onboarding_next_step`, `github_connected`, `has_claude_token`,
 `has_project`, `has_task`, so the "stuck at step X" cohort is a
 person-property filter with no joins.
+
+The `claude_token` step keeps its id (and `has_claude_token` its name)
+so cohorts stay comparable over time, but since 2026-12 it is labelled
+"Add an agent key" and any `claude_api_key`, `openai_api_key` or
+`kimi_api_key` credential completes it. The guide renders its own key
+form for the step: `credential_form_viewed` is captured with each guide
+impression while the step is outstanding, and `credential_add_failed`
+when the create action rejects a submit — with the kind and the failed
+field names, never the value. A kind the guide does not offer is
+reported as `unknown`, not echoed.
 
 `onboarding_completed` carries them because it is the last thing the
 guide ever says about an account: after it the hook short-circuits on

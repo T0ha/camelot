@@ -8,6 +8,8 @@ defmodule CamelotWeb.OnboardingLiveTest do
   alias Camelot.Board.Task
   alias Camelot.Projects.Project
 
+  require Ash.Query
+
   setup :register_and_log_in_user
 
   @modal "#onboarding-welcome-modal"
@@ -86,7 +88,7 @@ defmodule CamelotWeb.OnboardingLiveTest do
       {:ok, _view, html} = live(conn, ~p"/")
 
       assert html =~ "onboarding-setup-bar"
-      assert html =~ "Add a Claude token"
+      assert html =~ "Add an agent key"
       assert html =~ "Create a project"
       assert html =~ "Create a task"
     end
@@ -167,6 +169,97 @@ defmodule CamelotWeb.OnboardingLiveTest do
       refute html =~ "onboarding-welcome-modal"
       assert %{onboarding_completed_at: %DateTime{}} = reload(user)
     end
+  end
+
+  describe "agent key form in the guide" do
+    @key_form "#onboarding-credential-form"
+
+    test "renders the key type select and value field", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/projects")
+
+      assert has_element?(view, "#{@open_modal} #{@key_form}")
+
+      for kind <- ~w(claude_api_key openai_api_key kimi_api_key) do
+        assert has_element?(view, "#{@key_form} select option[value=#{kind}]")
+        assert has_element?(view, "#onboarding-key-hint-#{kind}")
+      end
+
+      refute has_element?(view, "#{@key_form} option[value=ssh_private_key]")
+      assert has_element?(view, "#{@key_form} input[type=password]")
+    end
+
+    test "keeps the full API keys screen as a secondary option", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/projects")
+
+      assert view
+             |> element("button[phx-click=onboarding_go]")
+             |> render() =~ "More options"
+    end
+
+    test "saving a Claude key ticks the step without leaving the guide", %{
+      conn: conn,
+      user: user
+    } do
+      {:ok, view, _html} = live(conn, ~p"/projects")
+
+      html = submit_key(view, "claude_api_key", "sk-ant-test")
+
+      assert html =~ "onboarding-step-claude_token-done"
+      assert has_element?(view, @open_modal)
+      refute has_element?(view, @key_form)
+      assert [%{kind: :claude_api_key}] = credentials(user)
+    end
+
+    test "an OpenAI key counts as the agent key", %{conn: conn, user: user} do
+      {:ok, view, _html} = live(conn, ~p"/projects")
+
+      assert submit_key(view, "openai_api_key", "sk-openai") =~
+               "onboarding-step-claude_token-done"
+
+      assert [%{kind: :openai_api_key}] = credentials(user)
+    end
+
+    test "a rejected key keeps the form open with the error", %{
+      conn: conn,
+      user: user
+    } do
+      {:ok, view, _html} = live(conn, ~p"/projects")
+
+      submit_key(view, "claude_api_key", "")
+
+      assert has_element?(view, "#{@open_modal} #{@key_form}")
+      assert has_element?(view, "#onboarding-credential-errors")
+      assert has_element?(view, "#onboarding-step-claude_token-pending")
+      assert credentials(user) == []
+    end
+
+    # The create action accepts every kind, including the SSH key the
+    # account generates for itself. The guide offers agent keys only,
+    # so a forged kind must not slip through it.
+    test "refuses a kind the guide does not offer", %{conn: conn, user: user} do
+      {:ok, view, _html} = live(conn, ~p"/projects")
+
+      render_submit(view, "onboarding_credential_save", %{
+        "credential" => %{"kind" => "generic", "value" => "x"}
+      })
+
+      assert has_element?(view, "#onboarding-credential-errors")
+      assert credentials(user) == []
+    end
+  end
+
+  defp submit_key(view, kind, value) do
+    view
+    |> form("#onboarding-credential-form", %{
+      "credential" => %{"kind" => kind, "value" => value}
+    })
+    |> render_submit()
+  end
+
+  defp credentials(user) do
+    Credential
+    |> Ash.Query.filter(user_id == ^user.id)
+    |> Ash.read!()
   end
 
   defp reload(user), do: Ash.get!(User, user.id, authorize?: false)

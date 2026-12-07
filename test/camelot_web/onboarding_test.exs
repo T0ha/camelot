@@ -75,13 +75,29 @@ defmodule CamelotWeb.OnboardingTest do
       assert Onboarding.status(user).steps[:claude_token]
     end
 
-    test "another credential kind does not satisfy claude_token", %{user: user} do
+    test "claude_token flips for an OpenAI or a Kimi key too", %{user: user} do
+      for kind <- [:openai_api_key, :kimi_api_key] do
+        other = user!()
+        Ash.create!(Credential, %{kind: kind, value: "sk-key", user_id: other.id})
+
+        assert Onboarding.status(other).steps[:claude_token]
+      end
+
+      refute Onboarding.status(user).steps[:claude_token]
+    end
+
+    test "a key that no agent reads does not satisfy claude_token", %{user: user} do
       Ash.create!(
         Credential,
-        %{kind: :openai_api_key, value: "sk-openai", user_id: user.id}
+        %{kind: :generic, value: "not-an-agent-key", user_id: user.id}
       )
 
       refute Onboarding.status(user).steps[:claude_token]
+    end
+
+    test "agent_key_kinds/0 names the kinds the step accepts" do
+      assert Onboarding.agent_key_kinds() ==
+               [:claude_api_key, :openai_api_key, :kimi_api_key]
     end
 
     test "project flips once the user is a member of a project", %{user: user} do

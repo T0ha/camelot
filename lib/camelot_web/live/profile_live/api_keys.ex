@@ -37,8 +37,9 @@ defmodule CamelotWeb.ProfileLive.ApiKeys do
     with {:ok, kind} <- fetch_kind(socket.assigns.kinds, kind),
          {:ok, _credential} <- upsert_key(user_id, kind, value) do
       SecretSync.reconcile(user_id, kind)
-      # A Claude key is one of the setup guide's four steps, and this
-      # is the only place it gets added. Without the nudge the strip
+      # An agent key completes one of the setup guide's steps, and this
+      # screen is one of the two places it gets added (the guide's own
+      # form is the other). Without the nudge the strip
       # keeps showing it outstanding until the next navigation, and
       # `onboarding_step_completed` never sees the transition at all.
       send(self(), {:onboarding, :refresh})
