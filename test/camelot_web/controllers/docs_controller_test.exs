@@ -69,6 +69,77 @@ defmodule CamelotWeb.DocsControllerTest do
       assert body =~ "The .camelot folder"
       assert body =~ "<h1>"
     end
+
+    test "uses the page description, canonical link and Open Graph tags",
+         %{conn: conn} do
+      conn = get(conn, "/migration/from-vibe-kanban")
+      body = html_response(conn, 200)
+
+      page = Camelot.Docs.get_page!("migration/from-vibe-kanban")
+      docs_url = CamelotWeb.Layouts.docs_url()
+      page_url = docs_url <> "/" <> page.slug
+
+      assert body =~ ~s(<meta name="description" content="#{page.description}")
+      assert body =~ ~s(<link rel="canonical" href="#{page_url}")
+      assert body =~ ~s(<meta property="og:title" content="#{page.title}")
+      assert body =~ ~s(<meta property="og:description" content="#{page.description}")
+      assert body =~ ~s(<meta property="og:url" content="#{page_url}")
+      assert body =~ ~s(<meta property="og:type" content="article")
+      assert body =~ ~s(<meta property="og:site_name" content="Camelot AI Docs")
+      assert body =~ ~s(<meta name="twitter:card" content="summary")
+    end
+
+    test "index has a description, canonical link and website OG type",
+         %{conn: conn} do
+      conn = get(conn, "/")
+      body = html_response(conn, 200)
+
+      docs_url = CamelotWeb.Layouts.docs_url()
+
+      assert body =~
+               ~s(<meta name="description" content="Camelot AI documentation: run Claude Code)
+
+      assert body =~ ~s(<link rel="canonical" href="#{docs_url}/")
+      assert body =~ ~s(<meta property="og:type" content="website")
+      assert body =~ ~s(<meta property="og:url" content="#{docs_url}/")
+    end
+  end
+
+  describe "GET /sitemap.xml" do
+    test "lists the index and every published page as XML", %{conn: conn} do
+      conn = get(conn, "/sitemap.xml")
+
+      assert response(conn, 200)
+      assert ["application/xml" <> _] = get_resp_header(conn, "content-type")
+
+      assert ["public, max-age=0, s-maxage=" <> _] =
+               get_resp_header(conn, "cache-control")
+
+      body = conn.resp_body
+      docs_url = CamelotWeb.Layouts.docs_url()
+
+      assert body =~ "<loc>#{docs_url}/</loc>"
+
+      for page <- Camelot.Docs.all_pages() do
+        assert body =~ "<loc>#{docs_url}/#{page.slug}</loc>"
+      end
+    end
+  end
+
+  describe "GET /llms.txt" do
+    test "returns a plain-text llms.txt with page links", %{conn: conn} do
+      conn = get(conn, "/llms.txt")
+
+      assert response(conn, 200)
+      assert ["text/plain" <> _] = get_resp_header(conn, "content-type")
+
+      body = conn.resp_body
+      docs_url = CamelotWeb.Layouts.docs_url()
+
+      assert body =~ "# Camelot AI Docs"
+      assert body =~ "## Migration"
+      assert body =~ "[Migrate from Vibe Kanban](#{docs_url}/migration/from-vibe-kanban)"
+    end
   end
 
   describe "PostHog" do

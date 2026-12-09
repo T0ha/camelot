@@ -98,6 +98,37 @@ defmodule CamelotWeb.Layouts do
   defp docs_host("app." <> base), do: "docs." <> base
   defp docs_host(host), do: "docs." <> host
 
+  @default_docs_description "🏰 Camelot AI documentation"
+
+  @doc """
+  Meta description for the docs root layout: the page's own front-matter
+  description when there is one, then the controller-assigned
+  `:page_description` (index), else the default tagline.
+  """
+  @spec meta_description(map()) :: String.t()
+  def meta_description(assigns) do
+    case assigns[:page] do
+      %{description: description} when is_binary(description) ->
+        description
+
+      _ ->
+        assigns[:page_description] || @default_docs_description
+    end
+  end
+
+  @doc """
+  Absolute canonical URL for a docs request: the configured docs base
+  URL plus the request path, without any query string.
+  """
+  @spec canonical_url(map()) :: String.t()
+  def canonical_url(%{conn: conn}), do: docs_url() <> conn.request_path
+  def canonical_url(_assigns), do: docs_url() <> "/"
+
+  @doc "Open Graph type: `article` on a docs page, `website` elsewhere."
+  @spec og_type(map()) :: String.t()
+  def og_type(%{page: _page}), do: "article"
+  def og_type(_assigns), do: "website"
+
   @doc """
   Provides dark vs light theme toggle based on themes defined in app.css.
 
