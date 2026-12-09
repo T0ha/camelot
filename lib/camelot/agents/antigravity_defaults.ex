@@ -1,7 +1,9 @@
 defmodule Camelot.Agents.AntigravityDefaults do
   @moduledoc """
   Canonical CLI defaults for the built-in `antigravity` agent template,
-  written against the Google Antigravity CLI (`agy` 1.4.x).
+  written against the Google Antigravity CLI (`agy` 1.4.x). The flags
+  used here are also in the `--help` of 1.5.27, the release
+  `runner-images/agy/Dockerfile` pins.
 
   Single source of truth shared by `priv/repo/seeds.exs`, the data
   migration that inserts the row, and the regression tests, so the
@@ -59,9 +61,10 @@ defmodule Camelot.Agents.AntigravityDefaults do
   @doc """
   Model ids the CLI's `--model` flag accepts, as listed by `agy` 1.4.2.
 
-  This is the **offline fallback**: `Camelot.Agents.ModelDiscovery`
-  asks Google what the task creator's own key may use (see
-  `models_probe/0`) and supersedes it whenever it gets an answer.
+  `models_probe/0` is empty, so this list is what the **Model**
+  dropdown offers: Google's `/v1beta/models` catalog lists Gemini API
+  ids, not the ids `agy --model` takes, and has no Claude or GPT-OSS
+  entries.
   """
   @spec available_models() :: [String.t()]
   def available_models, do: @available_models
@@ -70,28 +73,23 @@ defmodule Camelot.Agents.AntigravityDefaults do
   @spec default_model() :: String.t()
   def default_model, do: "gemini-3.8-flash-high"
 
-  @models_probe %{
-    "strategy" => "http_models_endpoint",
-    "url" => "https://generativelanguage.googleapis.com/v1beta/models",
-    "auth" => "google",
-    "credential_kind" => "gemini_api_key",
-    "list_key" => "models",
-    "id_key" => "name",
-    "strip_prefix" => "models/",
-    "include" => "^gemini-"
-  }
-
   @doc """
-  Probe config for live, per-user model discovery — see
-  `Camelot.Agents.ModelDiscovery`.
+  Probe config for live, per-user model discovery: deliberately empty,
+  so `Camelot.Agents.ModelDiscovery` always returns
+  `available_models/0`.
 
-  Google's `GET /v1beta/models` lists the models under a `models` key
-  and names each one `models/<id>`, hence `strip_prefix`. The listing
-  includes embedding and other non-chat models, so `include` keeps it
-  to the Gemini family.
+  The only HTTP listing a Gemini key can reach is Google's
+  `GET /v1beta/models`, which returns Gemini API ids such as
+  `gemini-3.8-flash` rather than the ids `agy --model` accepts (such as
+  `gemini-3.8-flash-high` or `claude-sonnet-4-6`). Using that list would
+  hide the Claude and GPT-OSS models, and a card pinned to an id `agy`
+  rejects would fail on every run. `agy models` lists the CLI's own
+  ids, but it needs a signed-in CLI, not an HTTP call. An admin can
+  still opt in at `/agents` with the `"google"` auth strategy; see
+  `docs/agents/antigravity.md`.
   """
   @spec models_probe() :: map()
-  def models_probe, do: @models_probe
+  def models_probe, do: %{}
 
   @doc """
   Credential kinds that satisfy this CLI's auth.

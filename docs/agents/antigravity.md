@@ -63,32 +63,49 @@ offline list offers:
 - `claude-sonnet-4-6`, `claude-opus-4-6-thinking`
 - `gpt-oss-120b-medium`
 
-The **Model** dropdown is also resolved live, per user: Camelot calls
-`GET https://generativelanguage.googleapis.com/v1beta/models` with the
-credential that will actually run the task (on the `x-goog-api-key`
-header), strips the `models/` prefix Google puts on each id, and keeps
-the `gemini-*` family. A successful answer supersedes the pinned list;
-when discovery can't answer — no key stored, the probe disabled, Google
-unreachable or refusing the key — the dropdown falls back to the pinned
-list. Answers are cached for an hour (a minute, if the call failed),
-keyed to the user and the key itself.
+The template ships with an empty **Model discovery probe** (`{}`), so the
+**Model** dropdown always offers this pinned list. The only HTTP model
+listing a Gemini key can reach is Google's Gemini API catalog
+(`GET https://generativelanguage.googleapis.com/v1beta/models`). It
+lists ids such as `gemini-3.8-flash`, not the ids `agy --model` takes, and
+has no Claude or GPT-OSS entries, so a card pinned to one of its ids could
+fail on every run. `agy models` prints the CLI's own list, but it needs a
+signed-in CLI rather than an HTTP call, so Camelot can't ask it per user.
 
-Google's listing is the Gemini API catalog, not `agy`'s own model menu,
-so the non-Gemini models `agy` offers (Claude, GPT-OSS) only appear
-through the pinned list. To always offer the pinned list instead, clear
-the template's **Model discovery probe** to `{}` at `/agents`.
+If you have confirmed that the Gemini API ids work with your `agy`
+version, you can opt in to live discovery at `/agents` with:
+
+```json
+{
+  "strategy": "http_models_endpoint",
+  "url": "https://generativelanguage.googleapis.com/v1beta/models",
+  "auth": "google",
+  "credential_kind": "gemini_api_key",
+  "list_key": "models",
+  "id_key": "name",
+  "strip_prefix": "models/",
+  "include": "^gemini-"
+}
+```
+
+Camelot then calls that endpoint with the credential that will run the
+task (on the `x-goog-api-key` header) and uses the answer instead of the
+pinned list. When the call can't answer (no key, Google unreachable, key
+refused), the dropdown falls back to the pinned list. Answers are cached
+for an hour (a minute if the call failed), per user and key.
 
 ## 5. Admin: tuning the template
 
 Workspace admins can review or tune the Antigravity template at
 `/agents` (admin-only):
 
-- **Model discovery probe** — the JSON described above. `auth` is
-  `google`; `strip_prefix` trims `models/`; `include` filters ids.
+- **Model discovery probe** — empty by default; see the opt-in JSON
+  above. `auth` is `google`; `strip_prefix` trims `models/`; `include`
+  filters ids.
 - **Available models** / **Default model** — the pinned list and the
-  model used when a task doesn't pick one. The per-row **Check models**
-  action shows what your own key is entitled to, and **Pin these**
-  copies it here only when you ask.
+  model used when a task doesn't pick one. Once you set a probe, the
+  per-row **Check models** action shows what your own key is entitled
+  to, and **Pin these** copies it here only when you ask.
 - **Permission args by stage** — the per-stage flags in the table
   above.
 
@@ -96,10 +113,12 @@ Workspace admins can review or tune the Antigravity template at
 
 - **Docker / Swarm backends** run `agy` inside the project's runner
   container. The `ghcr.io/t0ha/camelot-runner-agy:latest` image is
-  built from `runner-images/agy/Dockerfile`, which installs the CLI
-  with Google's install script
-  (`curl -fsSL https://antigravity.google/cli/install.sh | bash`) and
-  moves the binary into `/opt/agent-cli/bin`. Build it locally with:
+  built from `runner-images/agy/Dockerfile`. Instead of running
+  Google's install script (which always fetches the latest release),
+  it downloads one pinned `agy` release (1.5.27) per architecture,
+  checks the SHA-512 Google publishes for it, and installs the binary
+  as `/opt/agent-cli/bin/agy`. To move to a newer release, update the
+  `AGY_RELEASE` and `AGY_SHA512_*` build args together. Build it locally with:
 
   ```sh
   docker build \

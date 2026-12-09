@@ -62,6 +62,7 @@ defmodule Camelot.Repo.Migrations.AddAntigravityAgent do
          AND NOT EXISTS (SELECT 1 FROM tasks WHERE agent_id = a.id)
          AND NOT EXISTS (SELECT 1 FROM sessions WHERE agent_id = a.id)
          AND NOT EXISTS (SELECT 1 FROM env_vars WHERE agent_id = a.id)
+         AND NOT EXISTS (SELECT 1 FROM usage_policies WHERE agent_id = a.id)
       """,
       [@slug]
     )

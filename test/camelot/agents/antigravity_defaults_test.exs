@@ -36,17 +36,8 @@ defmodule Camelot.Agents.AntigravityDefaultsTest do
       assert "claude-sonnet-4-6" in models
     end
 
-    test "the probe asks Google with the Gemini key" do
-      probe = AntigravityDefaults.models_probe()
-
-      assert probe["url"] ==
-               "https://generativelanguage.googleapis.com/v1beta/models"
-
-      assert probe["auth"] == "google"
-      assert probe["credential_kind"] == "gemini_api_key"
-      assert probe["list_key"] == "models"
-      assert probe["id_key"] == "name"
-      assert probe["strip_prefix"] == "models/"
+    test "has no discovery probe, so the pinned agy ids are offered" do
+      assert AntigravityDefaults.models_probe() == %{}
     end
   end
 

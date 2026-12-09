@@ -93,8 +93,20 @@ defmodule Camelot.Agents.ModelDiscoveryTest do
   end
 
   describe "for_user/2 against Google" do
-    # Google names each model `models/<id>` and wants the key on its own
-    # header rather than as a Bearer token.
+    # The seeded antigravity row ships without a probe: Google's catalog
+    # ids are not the ids `agy --model` takes.
+    test "the seeded antigravity agent offers its pinned list" do
+      user = credentialed_user(:gemini_api_key, "AIza-live")
+      agent = agent!("antigravity")
+
+      assert {:error, :no_probe} = ModelDiscovery.for_user(agent, user.id)
+      assert ModelDiscovery.models_for(agent, user.id) == agent.available_models
+      refute_received {:list_models, _url, _headers}
+    end
+
+    # An admin can opt in (docs/agents/antigravity.md). Google names each
+    # model `models/<id>` and wants the key on its own header rather than
+    # as a Bearer token.
     test "strips the models/ prefix and keeps gemini ids only" do
       user = credentialed_user(:gemini_api_key, "AIza-live")
 
@@ -111,7 +123,7 @@ defmodule Camelot.Agents.ModelDiscoveryTest do
       )
 
       assert {:ok, ["gemini-3.8-pro", "gemini-3.8-flash"]} =
-               ModelDiscovery.for_user(agent!("antigravity"), user.id)
+               ModelDiscovery.for_user(google_probed_agent(), user.id)
 
       assert_received {:list_models, @google_url, headers}
       assert headers == [{"x-goog-api-key", "AIza-live"}]
@@ -418,6 +430,24 @@ defmodule Camelot.Agents.ModelDiscoveryTest do
       name: "Unprobed",
       executable: "unprobed",
       available_models: ["pinned-only"]
+    })
+  end
+
+  defp google_probed_agent do
+    Ash.create!(Agent, %{
+      slug: "google-#{System.unique_integer([:positive])}",
+      name: "Google",
+      executable: "agy",
+      models_probe: %{
+        "strategy" => "http_models_endpoint",
+        "url" => @google_url,
+        "auth" => "google",
+        "credential_kind" => "gemini_api_key",
+        "list_key" => "models",
+        "id_key" => "name",
+        "strip_prefix" => "models/",
+        "include" => "^gemini-"
+      }
     })
   end
 
