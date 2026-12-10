@@ -21,6 +21,44 @@ defaults:
     shell: bash
 
 jobs:
+  # Builds whatever lives under runner-images/, so adding an image is
+  # just adding its directory. A Dockerfile's tier comes from the parent
+  # image it takes as a build arg — the same rule as
+  # `Camelot.RunnerImages.Tier.classify/2`, whose tests fail CI when a
+  # directory would fall through both lists:
+  #   base/                → built first (the `base` job)
+  #   `ARG BASE_IMAGE`     → agent-CLI image, built on base
+  #   `ARG CLAUDE_IMAGE`   → language image, built on claude
+  discover:
+    name: Discover runner images
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      agent_cli: ${{ steps.scan.outputs.agent_cli }}
+      language: ${{ steps.scan.outputs.language }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan runner-images/*/Dockerfile
+        id: scan
+        run: |
+          # Directories whose Dockerfile declares ARG $1 but not ARG $2,
+          # as a JSON array.
+          stacks() {
+            for f in runner-images/*/Dockerfile; do
+              if grep -q "^ARG $1\b" "$f" && ! grep -q "^ARG $2\b" "$f"; then
+                basename "$(dirname "$f")"
+              fi
+            done | jq -R . | jq -sc .
+          }
+          agent_cli=$(stacks BASE_IMAGE CLAUDE_IMAGE)
+          language=$(stacks CLAUDE_IMAGE BASE_IMAGE)
+          echo "agent CLI images: $agent_cli"
+          echo "language images:  $language"
+          echo "agent_cli=$agent_cli" >> "$GITHUB_OUTPUT"
+          echo "language=$language" >> "$GITHUB_OUTPUT"
+
   base:
     name: Build base
     runs-on: ubuntu-24.04
@@ -54,14 +92,14 @@ jobs:
   agent_cli_variants:
     name: Build ${{ matrix.variant }}
     runs-on: ubuntu-24.04
-    needs: base
+    needs: [discover, base]
     permissions:
       contents: read
       packages: write
     strategy:
       fail-fast: false
       matrix:
-        variant: [claude, codex, kimi, polyglot]
+        variant: ${{ fromJSON(needs.discover.outputs.agent_cli) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -91,14 +129,14 @@ jobs:
   language_variants:
     name: Build ${{ matrix.variant }}
     runs-on: ubuntu-24.04
-    needs: agent_cli_variants
+    needs: [discover, agent_cli_variants]
     permissions:
       contents: read
       packages: write
     strategy:
       fail-fast: false
       matrix:
-        variant: [elixir, python]
+        variant: ${{ fromJSON(needs.discover.outputs.language) }}
     steps:
       - uses: actions/checkout@v4
 

@@ -59,6 +59,10 @@ defmodule Camelot.Runtime.UsageLimit do
 
   @limit_wording ~r/(hit your .*? limit|usage limit|limit reached)/i
 
+  # Gemini quota errors (`RESOURCE_EXHAUSTED`, "You exceeded your current
+  # quota", "Quota exceeded for metric …") on top of the generic wording.
+  @agy_limit_wording ~r/(quota (exhausted|exceeded)|exceeded your current quota|resource_exhausted|hit your .*? limit|usage limit|limit reached)/i
+
   # Kimi Code plan quotas, first match wins: `{wording, window,
   # fallback}` where a `:default` fallback is `fallback_minutes/0`.
   @kimi_quotas [
@@ -108,6 +112,10 @@ defmodule Camelot.Runtime.UsageLimit do
 
   def detect(:codex_jsonl, {:error, message}, _output_buffer, now) do
     detect_from_message(strip_prefix(message, "codex error: "), @limit_wording, now)
+  end
+
+  def detect(:antigravity_json, {:error, "antigravity error: " <> message}, _output_buffer, now) do
+    detect_from_message(message, @agy_limit_wording, now)
   end
 
   def detect(:kimi_jsonl, {:error, "kimi error: " <> message}, _output_buffer, now) do

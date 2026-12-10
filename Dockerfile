@@ -58,6 +58,11 @@ COPY lib lib
 # docs/ must be present before `mix compile` or the docs site ships empty.
 COPY docs docs
 
+# Camelot.RunnerImages builds the runner-image picker's list from
+# runner-images/*/Dockerfile at compile time; without this the release
+# ships an empty list. Only the compiled list reaches the release.
+COPY runner-images runner-images
+
 # Compile the release
 RUN mix compile
 
