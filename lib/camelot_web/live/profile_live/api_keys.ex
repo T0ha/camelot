@@ -15,6 +15,7 @@ defmodule CamelotWeb.ProfileLive.ApiKeys do
   use CamelotWeb, :live_view
 
   alias Camelot.Accounts.Credential
+  alias Camelot.Accounts.UserCredentials
   alias Camelot.Runtime.SecretSync
   alias Phoenix.LiveView.Socket
 
@@ -35,7 +36,7 @@ defmodule CamelotWeb.ProfileLive.ApiKeys do
     user_id = socket.assigns.current_user.id
 
     with {:ok, kind} <- fetch_kind(socket.assigns.kinds, kind),
-         {:ok, _credential} <- upsert_key(user_id, kind, value) do
+         {:ok, _credential} <- UserCredentials.upsert_key(user_id, kind, value) do
       SecretSync.reconcile(user_id, kind)
       # An agent key completes one of the setup guide's steps, and this
       # screen is one of the two places it gets added (the guide's own
@@ -62,7 +63,7 @@ defmodule CamelotWeb.ProfileLive.ApiKeys do
         # A legacy user may hold several keys of one kind; the row shows
         # the newest, so remove them all or a hidden one stays mounted.
         user_id
-        |> keys_of_kind(kind)
+        |> UserCredentials.of_kind(kind)
         |> Enum.each(&Ash.destroy!/1)
 
         SecretSync.reconcile(user_id, kind)
@@ -89,28 +90,6 @@ defmodule CamelotWeb.ProfileLive.ApiKeys do
       nil -> :error
       kind -> {:ok, kind}
     end
-  end
-
-  defp upsert_key(user_id, kind, value) do
-    case keys_of_kind(user_id, kind) do
-      [] ->
-        Ash.create(Credential, %{
-          user_id: user_id,
-          kind: kind,
-          name: nil,
-          value: value
-        })
-
-      [newest | _] ->
-        Ash.update(newest, %{value: value}, action: :update)
-    end
-  end
-
-  defp keys_of_kind(user_id, kind) do
-    Credential
-    |> Ash.Query.filter(user_id == ^user_id and kind == ^kind)
-    |> Ash.Query.sort(inserted_at: :desc)
-    |> Ash.read!()
   end
 
   defp load_rows(socket) do

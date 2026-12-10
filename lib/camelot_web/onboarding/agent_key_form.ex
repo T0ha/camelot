@@ -4,8 +4,10 @@ defmodule CamelotWeb.Onboarding.AgentKeyForm do
   `:claude_token` step, so a new user can add a key without
   leaving the guide.
 
-  It posts through the same `Camelot.Accounts.Credential`
-  `:create` action as `/profile/api-keys`, but offers only the
+  It saves through the same upsert as `/profile/api-keys`
+  (`Camelot.Accounts.UserCredentials.upsert_target/2`): the first
+  key of a kind goes through `Camelot.Accounts.Credential` `:create`,
+  a later one updates the newest held. It offers only the
   kinds that complete the step
   (`CamelotWeb.Onboarding.agent_key_kinds/0`). The create action
   itself accepts every kind — the account's own SSH key
@@ -20,6 +22,7 @@ defmodule CamelotWeb.Onboarding.AgentKeyForm do
   alias AshPhoenix.Form
   alias Camelot.Accounts.Credential
   alias Camelot.Accounts.User
+  alias Camelot.Accounts.UserCredentials
   alias CamelotWeb.Onboarding
 
   @as "credential"
@@ -36,15 +39,19 @@ defmodule CamelotWeb.Onboarding.AgentKeyForm do
   end
 
   @doc """
-  Creates `user`'s credential from the submitted `params`.
+  Saves `user`'s key from the submitted `params`: creates the
+  first credential of the kind, or replaces the value of the newest
+  one already held.
 
   On failure the returned form carries the errors to render.
   """
-  @spec submit(Phoenix.HTML.Form.t(), map(), User.t()) ::
+  @spec submit(map(), User.t()) ::
           {:ok, Credential.t()} | {:error, Phoenix.HTML.Form.t()}
-  def submit(form, params, %User{id: user_id}) do
-    form
-    |> Form.submit(params: credential_params(params, user_id))
+  def submit(params, %User{id: user_id}) do
+    params
+    |> fetch_kind()
+    |> upsert_target(user_id)
+    |> submit_to(params, user_id)
     |> to_result()
   end
 
@@ -83,6 +90,27 @@ defmodule CamelotWeb.Onboarding.AgentKeyForm do
   @spec kind_values() :: [String.t()]
   def kind_values, do: Enum.map(Onboarding.agent_key_kinds(), &Atom.to_string/1)
 
+  # A kind the user already holds updates its newest credential, the
+  # same upsert `/profile/api-keys` does: a plain create from a stale
+  # tab would add a second row the runner never reads.
+  defp upsert_target({:ok, kind}, user_id) do
+    UserCredentials.upsert_target(user_id, kind_atom(kind))
+  end
+
+  defp upsert_target(:error, _user_id), do: nil
+
+  defp submit_to(nil, params, user_id) do
+    Credential
+    |> Form.for_create(:create, as: @as)
+    |> Form.submit(params: credential_params(params, user_id))
+  end
+
+  defp submit_to(%Credential{} = existing, params, _user_id) do
+    existing
+    |> Form.for_update(:update, as: @as)
+    |> Form.submit(params: %{"value" => Map.get(params, "value", "")})
+  end
+
   defp to_result({:ok, %Credential{} = credential}), do: {:ok, credential}
 
   defp to_result({:error, form}) do
@@ -115,6 +143,10 @@ defmodule CamelotWeb.Onboarding.AgentKeyForm do
   end
 
   defp fetch_kind(_params), do: :error
+
+  defp kind_atom(kind) do
+    Enum.find(Onboarding.agent_key_kinds(), &(Atom.to_string(&1) == kind))
+  end
 
   defp default_kind, do: hd(kind_values())
 end

@@ -195,8 +195,8 @@ defmodule CamelotWeb.OnboardingHook do
   defp save_agent_key(socket, params) do
     user = socket.assigns.current_user
 
-    socket.assigns.onboarding_credential_form
-    |> AgentKeyForm.submit(params, user)
+    params
+    |> AgentKeyForm.submit(user)
     |> after_key_save(socket, params)
   end
 

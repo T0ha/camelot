@@ -233,6 +233,24 @@ defmodule CamelotWeb.OnboardingLiveTest do
       assert credentials(user) == []
     end
 
+    # A second tab still showing the step open must replace the key,
+    # not add a row: the runner reads the oldest of a kind while
+    # `/profile/api-keys` shows the newest.
+    test "a stale tab replaces the key instead of adding a second", %{
+      conn: conn,
+      user: user
+    } do
+      {:ok, view, _html} = live(conn, ~p"/projects")
+      seed_claude_token(user)
+
+      submit_key(view, "claude_api_key", "sk-ant-corrected")
+
+      assert [%{kind: :claude_api_key}] = credentials(user)
+
+      assert %{value: "sk-ant-corrected"} =
+               Credential.for_user_and_kind(user.id, :claude_api_key, load_value?: true)
+    end
+
     # The create action accepts every kind, including the SSH key the
     # account generates for itself. The guide offers agent keys only,
     # so a forged kind must not slip through it.

@@ -54,4 +54,56 @@ defmodule Camelot.Accounts.UserCredentials do
   """
   @spec covered?(MapSet.t(atom()), Agent.t() | nil) :: boolean()
   def covered?(held, agent), do: missing_kinds(held, agent) == []
+
+  @doc """
+  `user_id`'s credentials of `kind`, newest first.
+
+  A legacy account may hold several of one kind: the identity
+  `[:user_id, :kind, :name]` does not stop duplicates while `name` is
+  `nil`, because Postgres treats NULLs as distinct.
+  """
+  @spec of_kind(String.t(), atom()) :: [Credential.t()]
+  def of_kind(user_id, kind) do
+    Credential
+    |> Ash.Query.filter(user_id == ^user_id and kind == ^kind)
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.read!()
+  end
+
+  @doc """
+  The credential a save of `kind` for `user_id` should write to: the
+  newest one held, or `nil` when there is none yet.
+
+  Every place that saves a key goes through this, so a second save —
+  from a stale tab, say — replaces the value rather than adding a row
+  the runner would never read (`Credential.for_user_and_kind/3` picks
+  the oldest).
+  """
+  @spec upsert_target(String.t(), atom()) :: Credential.t() | nil
+  def upsert_target(user_id, kind) do
+    user_id
+    |> of_kind(kind)
+    |> List.first()
+  end
+
+  @doc """
+  Sets `user_id`'s key of `kind` to `value`, updating the newest
+  existing credential of that kind or creating the first one.
+  """
+  @spec upsert_key(String.t(), atom(), String.t()) ::
+          {:ok, Credential.t()} | {:error, Ash.Error.t()}
+  def upsert_key(user_id, kind, value) do
+    case upsert_target(user_id, kind) do
+      nil ->
+        Ash.create(Credential, %{
+          user_id: user_id,
+          kind: kind,
+          name: nil,
+          value: value
+        })
+
+      %Credential{} = newest ->
+        Ash.update(newest, %{value: value}, action: :update)
+    end
+  end
 end
