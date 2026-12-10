@@ -246,8 +246,13 @@ defmodule Camelot.Runtime.Reconciler do
 
   defp interrupt_rolled_task(task_id) do
     # The service is alive and now runs the new image — only its
-    # container was replaced — so its handle stays valid.
-    recover_interrupted_task(task_id, @rolled_reason, keep_runner_handle: true)
+    # container was replaced — so its handle stays valid. The sweep rolls
+    # every task runner, including idle ones (a task waiting for PR
+    # review keeps its service), so only a run in flight is recovered.
+    recover_interrupted_task(task_id, @rolled_reason,
+      keep_runner_handle: true,
+      only_if_running: true
+    )
   end
 
   @doc """
@@ -261,16 +266,32 @@ defmodule Camelot.Runtime.Reconciler do
   them gets handed to an adoption that polls for 15 minutes — and the
   task is put back in the queue for the dispatcher to run again.
 
+  Options:
+
+    * `:keep_runner_handle` — passed to `Interruption`; keep the task's
+      runner handle because its service is still healthy.
+    * `:only_if_running` — re-queue only when a run was actually in
+      flight: the task has a `:queued`/`:running` session or is
+      `:in_progress`. Replacing the container of an idle task (e.g. one
+      waiting for PR review) interrupts nothing, and re-queuing it would
+      start a fresh agent run with no new input. Defaults to `false`.
+
   Best-effort: never raises, so one unrecoverable task can't abort the
   boot sweep.
   """
   @spec recover_interrupted_task(String.t(), String.t(), keyword()) :: :ok
   def recover_interrupted_task(task_id, reason, opts \\ []) do
-    task_id
-    |> live_sessions_for_task()
-    |> Enum.each(&fail_interrupted_session(&1, reason))
+    sessions = live_sessions_for_task(task_id)
+    Enum.each(sessions, &fail_interrupted_session(&1, reason))
 
-    Interruption.requeue_or_error_by_id(task_id, reason, opts)
+    only_if_running? = Keyword.get(opts, :only_if_running, false)
+
+    if requeue_needed?(task_id, sessions, only_if_running?) do
+      Interruption.requeue_or_error_by_id(task_id, reason, opts)
+    else
+      log_idle_interruption(task_id, reason)
+    end
+
     :ok
   rescue
     e ->
@@ -280,6 +301,24 @@ defmodule Camelot.Runtime.Reconciler do
       )
 
       :ok
+  end
+
+  defp requeue_needed?(_task_id, _sessions, false), do: true
+  defp requeue_needed?(_task_id, [_ | _], true), do: true
+  defp requeue_needed?(task_id, [], true), do: task_in_progress?(task_id)
+
+  defp task_in_progress?(task_id) do
+    case Ash.get(Task, task_id) do
+      {:ok, %Task{state: :in_progress}} -> true
+      _not_running -> false
+    end
+  end
+
+  defp log_idle_interruption(task_id, reason) do
+    Logger.info(
+      "Reconciler: task #{task_id} had no run in flight when #{reason}; " <>
+        "not re-queueing"
+    )
   end
 
   defp live_sessions_for_task(task_id) do
