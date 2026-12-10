@@ -44,8 +44,11 @@ automatically (more on that in
 
 The first authenticated page you land on greets you with a short **setup
 guide** covering exactly the four steps below: connect the GitHub App,
-add a Claude token, create a project, create a task. Each step links
-straight to the screen that completes it. Close it and a compact
+add an agent key, create a project, create a task. The agent key step
+has its own form right in the guide: pick Claude, OpenAI or Kimi, paste
+the key and save — any of the three completes the step (**More
+options** opens the full API keys screen). The other steps link
+straight to the screen that completes them. Close it and a compact
 checklist strip stays in the header until you're done — steps you
 already satisfied (the GitHub App, if you signed in with GitHub) arrive
 ticked, and the strip disappears for good once all of them are.

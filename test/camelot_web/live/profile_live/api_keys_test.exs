@@ -35,7 +35,9 @@ defmodule CamelotWeb.ProfileLive.ApiKeysTest do
     end
 
     refute has_element?(view, "#api-key-row-ssh_private_key")
-    refute has_element?(view, "select")
+    # The setup guide in the layout carries its own key type select;
+    # this screen's table keeps one row per kind instead.
+    refute has_element?(view, "#api-keys select")
     refute html =~ "Kind"
     assert html =~ "Claude API key — Claude Code"
     assert html =~ "OpenAI API key — Codex"
