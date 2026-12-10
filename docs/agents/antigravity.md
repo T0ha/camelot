@@ -28,8 +28,8 @@ click **Save**. Saving again replaces it; **Remove** deletes it.
 
 Keys are encrypted at rest and shipped securely to the runner
 container that executes your tasks. The `gemini_api_key` credential is
-mapped to both `GEMINI_API_KEY` and `GOOGLE_API_KEY` before the runner
-starts — `agy` reads either.
+mapped to `GEMINI_API_KEY` (and `GOOGLE_API_KEY`) before the runner
+starts — `agy` reads `GEMINI_API_KEY` when `modelProvider` is `"gemini"`.
 
 ## 3. Pick Antigravity on a task
 
@@ -38,9 +38,11 @@ choose which Agent CLI template runs it. Pick **Antigravity** — it's
 pre-seeded, so there's nothing to configure per-project beyond having
 the credential from step 2.
 
-Each stage runs `agy` headless with `--output-format stream-json`, the
-prompt passed to `-p`, and `--dangerously-skip-permissions` (there is
-no TTY to approve tool requests at):
+Each stage runs `agy` headless with `--output-format stream-json`,
+`--settings '{"modelProvider":"gemini"}'` (so `agy` uses
+`GEMINI_API_KEY` instead of prompting for OAuth sign-in), the prompt
+passed to `-p`, and `--dangerously-skip-permissions` (there is no TTY
+to approve tool requests at):
 
 | Stage | Mode | Extra |
 |-------|------|-------|
@@ -57,20 +59,26 @@ per project or per user.
 ## 4. Models
 
 The template is pinned to `gemini-3.8-flash-high` by default, and the
-offline list offers:
+offline list offers the Gemini models `agy` 1.5.28 accepts under
+`modelProvider: "gemini"`:
 
+- `gemini-4-neon-high`, `gemini-4-neon-xhigh`, `gemini-4-neon-medium`, `gemini-4-neon-low`
+- `gemini-4-carbon-high`, `gemini-4-carbon-medium`, `gemini-4-carbon-low`
+- `gemini-4-hydrogen-high`, `gemini-4-hydrogen-xhigh`, `gemini-4-hydrogen-medium`, `gemini-4-hydrogen-low`
+- `gemini-4-argon-high`, `gemini-4-argon-medium`, `gemini-4-argon-low`
 - `gemini-3.8-flash-high`, `gemini-3.8-flash-medium`, `gemini-3.8-flash-low`
-- `claude-sonnet-4-6`, `claude-opus-4-6-thinking`
-- `gpt-oss-120b-medium`
+- `gemini-3.7-flash-high`, `gemini-3.7-flash-medium`, `gemini-3.7-flash-low`
+- `gemini-3.6-flash-high`, `gemini-3.6-flash-medium`, `gemini-3.6-flash-low`
+- `gemini-3.1-pro-high`, `gemini-3.1-pro-low`
 
 The template ships with an empty **Model discovery probe** (`{}`), so the
 **Model** dropdown always offers this pinned list. The only HTTP model
 listing a Gemini key can reach is Google's Gemini API catalog
 (`GET https://generativelanguage.googleapis.com/v1beta/models`). It
-lists ids such as `gemini-3.8-flash`, not the ids `agy --model` takes, and
-has no Claude or GPT-OSS entries, so a card pinned to one of its ids could
-fail on every run. `agy models` prints the CLI's own list, but it needs a
-signed-in CLI rather than an HTTP call, so Camelot can't ask it per user.
+lists ids such as `gemini-3.8-flash`, not the effort-suffixed ids
+`agy --model` takes, so a card pinned to one of its ids could fail on
+every run. `agy models` prints the CLI's own list, but it is a CLI
+command rather than an HTTP call, so Camelot can't ask it per user.
 
 If you have confirmed that the Gemini API ids work with your `agy`
 version, you can opt in to live discovery at `/agents` with:

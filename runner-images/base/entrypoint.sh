@@ -59,6 +59,7 @@ materialise_secrets() {
   # Canonical env vars set by the DockerEngine runner.
   [ -n "${ANTHROPIC_API_KEY:-}" ] && materialise_one claude_api_key   "$ANTHROPIC_API_KEY"
   [ -n "${OPENAI_API_KEY:-}"    ] && materialise_one openai_api_key   "$OPENAI_API_KEY"
+  [ -n "${GEMINI_API_KEY:-}"    ] && materialise_one gemini_api_key   "$GEMINI_API_KEY"
   [ -n "${GH_TOKEN:-}"          ] && materialise_one github_app_token "$GH_TOKEN"
 
   # Generic CAMELOT_SECRET_* env var fallback for kinds without a
@@ -193,6 +194,26 @@ kimi_configure() {
   log "kimi: configured against $base_url"
 }
 
+# `agy` ignores GEMINI_API_KEY and waits for browser OAuth unless
+# modelProvider is set to "gemini" in settings.json (or passed via
+# --settings). Setting it here covers manual or pre-migration runs
+# inside the runner container too. No-op in images without the CLI.
+agy_configure() {
+  command -v agy >/dev/null 2>&1 || return 0
+
+  local dir="$HOME/.gemini/antigravity-cli"
+  local settings="$dir/settings.json"
+  mkdir -p "$dir"
+  if [ -f "$settings" ]; then
+    local tmp
+    tmp="$(jq '. + {"modelProvider": "gemini"}' "$settings" 2>/dev/null \
+      || printf '{"modelProvider":"gemini"}\n')"
+    printf '%s\n' "$tmp" > "$settings"
+  else
+    printf '{"modelProvider":"gemini"}\n' > "$settings"
+  fi
+}
+
 materialise_one() {
   local kind="$1"
   local value="$2"
@@ -214,6 +235,13 @@ materialise_one() {
       export OPENAI_API_KEY="$value"
       persist_env OPENAI_API_KEY "$value"
       codex_login "$value"
+      ;;
+    gemini_api_key)
+      export GEMINI_API_KEY="$value"
+      export GOOGLE_API_KEY="$value"
+      persist_env GEMINI_API_KEY "$value"
+      persist_env GOOGLE_API_KEY "$value"
+      agy_configure
       ;;
     kimi_api_key)
       kimi_configure "$value"
