@@ -2,7 +2,7 @@ defmodule Camelot.Agents.AntigravityDefaults do
   @moduledoc """
   Canonical CLI defaults for the built-in `antigravity` agent template,
   written against the Google Antigravity CLI (`agy` 1.4.x). The flags
-  used here are also in the `--help` of 1.5.27, the release
+  used here are also in the `--help` of 1.5.28, the release
   `runner-images/agy/Dockerfile` pins.
 
   Single source of truth shared by `priv/repo/seeds.exs`, the data
@@ -29,7 +29,12 @@ defmodule Camelot.Agents.AntigravityDefaults do
   agent, at `/agents`) to tighten that.
   """
 
-  @base_args ["--output-format", "stream-json"]
+  @base_args [
+    "--output-format",
+    "stream-json",
+    "--settings",
+    ~s({"modelProvider":"gemini"})
+  ]
 
   @doc """
   Static args prepended to every run.
@@ -37,6 +42,11 @@ defmodule Camelot.Agents.AntigravityDefaults do
   `--output-format stream-json` switches the run onto the
   line-delimited event stream the `:antigravity_json` parser reads,
   ending in a single `{"event": "result", ...}` object.
+
+  `--settings {"modelProvider":"gemini"}` instructs `agy` to read
+  `GEMINI_API_KEY` from the environment instead of defaulting to
+  interactive Google OAuth sign-in (which blocks `-p` waiting for an
+  authorization code).
   """
   @spec base_args() :: [String.t()]
   def base_args, do: @base_args
@@ -50,21 +60,44 @@ defmodule Camelot.Agents.AntigravityDefaults do
   def model_flag, do: "--model"
 
   @available_models [
+    "gemini-4-neon-high",
+    "gemini-4-neon-xhigh",
+    "gemini-4-neon-medium",
+    "gemini-4-neon-low",
+    "gemini-4-carbon-high",
+    "gemini-4-carbon-medium",
+    "gemini-4-carbon-low",
+    "gemini-4-hydrogen-high",
+    "gemini-4-hydrogen-xhigh",
+    "gemini-4-hydrogen-medium",
+    "gemini-4-hydrogen-low",
+    "gemini-4-argon-high",
+    "gemini-4-argon-medium",
+    "gemini-4-argon-low",
     "gemini-3.8-flash-high",
     "gemini-3.8-flash-medium",
     "gemini-3.8-flash-low",
-    "claude-sonnet-4-6",
-    "claude-opus-4-6-thinking",
-    "gpt-oss-120b-medium"
+    "gemini-3.7-flash-high",
+    "gemini-3.7-flash-medium",
+    "gemini-3.7-flash-low",
+    "gemini-3.6-flash-high",
+    "gemini-3.6-flash-medium",
+    "gemini-3.6-flash-low",
+    "gemini-3.1-pro-high",
+    "gemini-3.1-pro-low"
   ]
 
   @doc """
-  Model ids the CLI's `--model` flag accepts, as listed by `agy` 1.4.2.
+  Model ids the CLI's `--model` flag accepts under
+  `modelProvider: "gemini"`, as listed by
+  `agy --settings '{"modelProvider":"gemini"}' models` on `agy` 1.5.28.
 
   `models_probe/0` is empty, so this list is what the **Model**
   dropdown offers: Google's `/v1beta/models` catalog lists Gemini API
-  ids, not the ids `agy --model` takes, and has no Claude or GPT-OSS
-  entries.
+  ids (such as `gemini-3.8-flash`), not the effort-suffixed ids
+  `agy --model` takes (such as `gemini-3.8-flash-high`). Under
+  `modelProvider: "gemini"`, non-Gemini ids (Claude, GPT-OSS) are
+  rejected by `agy` as unrecognized models.
   """
   @spec available_models() :: [String.t()]
   def available_models, do: @available_models
@@ -81,11 +114,10 @@ defmodule Camelot.Agents.AntigravityDefaults do
   The only HTTP listing a Gemini key can reach is Google's
   `GET /v1beta/models`, which returns Gemini API ids such as
   `gemini-3.8-flash` rather than the ids `agy --model` accepts (such as
-  `gemini-3.8-flash-high` or `claude-sonnet-4-6`). Using that list would
-  hide the Claude and GPT-OSS models, and a card pinned to an id `agy`
-  rejects would fail on every run. `agy models` lists the CLI's own
-  ids, but it needs a signed-in CLI, not an HTTP call. An admin can
-  still opt in at `/agents` with the `"google"` auth strategy; see
+  `gemini-3.8-flash-high`). Using that list would cause runs pinned to
+  unrecognised ids to fail. `agy models` lists the CLI's own ids, but
+  is a CLI command rather than an HTTP call. An admin can still opt in
+  at `/agents` with the `"google"` auth strategy; see
   `docs/agents/antigravity.md`.
   """
   @spec models_probe() :: map()
@@ -95,9 +127,9 @@ defmodule Camelot.Agents.AntigravityDefaults do
   Credential kinds that satisfy this CLI's auth.
 
   `:gemini_api_key`, which `Camelot.Runtime.Runner.SecretEnv` mounts
-  as both `GEMINI_API_KEY` and `GOOGLE_API_KEY` — the CLI reads either.
-  A runner container has no browser login, so an API key is the only
-  option.
+  as `GEMINI_API_KEY` (and `GOOGLE_API_KEY`). Under
+  `modelProvider: "gemini"`, `agy` requires `GEMINI_API_KEY`. A runner
+  container has no browser login, so an API key is the only option.
   """
   @spec required_credential_kinds() :: [atom()]
   def required_credential_kinds, do: [:gemini_api_key]

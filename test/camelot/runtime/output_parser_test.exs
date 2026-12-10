@@ -752,9 +752,5 @@ defmodule Camelot.Runtime.OutputParserTest do
         "\n"
       )
     end
-
-    defp agy_result(result) do
-      Jason.encode!(%{"event" => "result", "result" => result})
-    end
   end
 end

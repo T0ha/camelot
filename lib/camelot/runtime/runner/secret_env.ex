@@ -33,8 +33,9 @@ defmodule Camelot.Runtime.Runner.SecretEnv do
 
   def to_env(%{kind: :openai_api_key, value: v}), do: ["OPENAI_API_KEY=#{v}"]
 
-  # `agy` reads either variable, so set both and let a value baked into
-  # the container under the other name never win.
+  # `agy` requires `GEMINI_API_KEY` when `modelProvider` is `"gemini"`
+  # (export `GOOGLE_API_KEY` alongside it as well so neither var can
+  # carry a stale value baked into the container).
   def to_env(%{kind: :gemini_api_key, value: v}) do
     ["GEMINI_API_KEY=#{v}", "GOOGLE_API_KEY=#{v}"]
   end

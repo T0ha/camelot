@@ -381,13 +381,13 @@ defmodule Camelot.Runtime.AgentConfigTest do
           "do it",
           [],
           :executing,
-          "claude-sonnet-4-6"
+          "gemini-4-hydrogen-high"
         )
 
       assert ["--mode", "accept-edits", "--dangerously-skip-permissions"] --
                args == []
 
-      assert ["--model", "claude-sonnet-4-6"] ==
+      assert ["--model", "gemini-4-hydrogen-high"] ==
                args |> Enum.drop_while(&(&1 != "--model")) |> Enum.take(2)
 
       assert List.last(args) =~ "do it"

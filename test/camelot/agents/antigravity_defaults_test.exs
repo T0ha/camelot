@@ -4,8 +4,13 @@ defmodule Camelot.Agents.AntigravityDefaultsTest do
   alias Camelot.Agents.AntigravityDefaults
 
   describe "CLI shape" do
-    test "streams line-delimited JSON events" do
-      assert AntigravityDefaults.base_args() == ["--output-format", "stream-json"]
+    test "streams line-delimited JSON events with gemini modelProvider" do
+      assert AntigravityDefaults.base_args() == [
+               "--output-format",
+               "stream-json",
+               "--settings",
+               ~s({"modelProvider":"gemini"})
+             ]
     end
 
     test "passes the prompt and the model as flag values" do
@@ -28,12 +33,14 @@ defmodule Camelot.Agents.AntigravityDefaultsTest do
   end
 
   describe "models" do
-    test "the pinned fallback carries the default model" do
+    test "the pinned fallback carries the default and only Gemini models" do
       models = AntigravityDefaults.available_models()
 
       assert AntigravityDefaults.default_model() == "gemini-3.8-flash-high"
       assert AntigravityDefaults.default_model() in models
-      assert "claude-sonnet-4-6" in models
+      assert "gemini-4-hydrogen-high" in models
+      assert "gemini-3.1-pro-high" in models
+      refute "claude-sonnet-4-6" in models
     end
 
     test "has no discovery probe, so the pinned agy ids are offered" do

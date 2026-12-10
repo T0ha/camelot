@@ -159,5 +159,11 @@ defmodule Camelot.RunnerImagesTest do
              "a `log \"…\"` line reaches the task page as its progress " <>
                "line — use log_stage for machine-readable metadata"
     end
+
+    test "materialises gemini_api_key and configures modelProvider for agy", %{script: script} do
+      assert script =~ "gemini_api_key)"
+      assert script =~ "persist_env GEMINI_API_KEY"
+      assert script =~ "agy_configure"
+    end
   end
 end
