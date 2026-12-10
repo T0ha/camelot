@@ -24,8 +24,6 @@ defmodule CamelotWeb.Plugs.RequestContext do
   context for the request actually in hand.
   """
 
-  require Logger
-
   # Written with `Logger.metadata/1` — and so inherited by everything
   # the process logs afterwards — by `CamelotWeb.LiveUserAuth` and
   # `CamelotWeb.TaskLive`. Keys passed per call site

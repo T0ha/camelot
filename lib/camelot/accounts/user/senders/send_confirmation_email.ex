@@ -11,7 +11,7 @@ defmodule Camelot.Accounts.User.Senders.SendConfirmationEmail do
 
   @impl true
   @spec send(
-          Ash.Resource.record(),
+          Ash.Resource.Record.t(),
           String.t(),
           keyword()
         ) :: :ok

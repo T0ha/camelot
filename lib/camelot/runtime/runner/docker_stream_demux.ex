@@ -29,7 +29,7 @@ defmodule Camelot.Runtime.Runner.DockerStreamDemux do
 
   defp do_drain(<<_stype::8, _pad::24, size::32-big, rest::binary>> = buf, acc) do
     case rest do
-      <<payload::binary-size(size), tail::binary>> ->
+      <<payload::binary-size(^size), tail::binary>> ->
         do_drain(tail, [payload | acc])
 
       _ ->

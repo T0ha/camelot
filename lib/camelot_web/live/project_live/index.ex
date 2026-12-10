@@ -20,7 +20,6 @@ defmodule CamelotWeb.ProjectLive.Index do
   alias CamelotWeb.Scope
   alias Phoenix.LiveView.Socket
 
-  require Ash.Query
   require Logger
 
   @impl true

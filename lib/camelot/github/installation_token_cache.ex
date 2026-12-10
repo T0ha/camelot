@@ -160,7 +160,7 @@ defmodule Camelot.Github.InstallationTokenCache do
   defp parse_expiry(iso) do
     case DateTime.from_iso8601(iso) do
       {:ok, dt, _offset} -> dt
-      _ -> DateTime.add(DateTime.utc_now(), 3_600, :second)
+      _ -> DateTime.shift(DateTime.utc_now(), hour: 1)
     end
   end
 end

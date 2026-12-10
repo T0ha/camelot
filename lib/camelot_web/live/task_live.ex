@@ -31,7 +31,6 @@ defmodule CamelotWeb.TaskLive do
   alias CamelotWeb.UsageScheduling
 
   require Ash.Query
-  require Logger
 
   @task_load [
     :project,
@@ -1910,8 +1909,7 @@ defmodule CamelotWeb.TaskLive do
   defp format_timestamp(nil), do: ""
   defp format_timestamp(%DateTime{} = dt), do: Calendar.strftime(dt, "%Y-%m-%d %H:%M")
 
-  @spec format_cost(float() | nil) :: String.t() | nil
-  defp format_cost(nil), do: nil
+  @spec format_cost(float()) :: String.t()
   defp format_cost(cost), do: "$#{:erlang.float_to_binary(cost * 1.0, decimals: 4)}"
 
   @spec format_duration(integer() | nil) :: String.t() | nil
@@ -1939,9 +1937,7 @@ defmodule CamelotWeb.TaskLive do
 
   defp computed_duration_ms(_session), do: nil
 
-  @spec format_tokens(map() | nil) :: String.t() | nil
-  defp format_tokens(nil), do: nil
-
+  @spec format_tokens(map()) :: String.t() | nil
   defp format_tokens(usage) when is_map(usage) do
     [
       token_part("in", usage["input_tokens"]),

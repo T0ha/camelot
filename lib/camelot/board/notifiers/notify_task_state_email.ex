@@ -19,13 +19,13 @@ defmodule Camelot.Board.Notifiers.NotifyTaskStateEmail do
     |> enqueue(task)
   end
 
-  @spec notification_kind(Ash.Resource.record()) :: atom() | nil
+  @spec notification_kind(Ash.Resource.Record.t()) :: atom() | nil
   defp notification_kind(%{state: :waiting_for_input}), do: :waiting_for_input
   defp notification_kind(%{state: :error}), do: :error
   defp notification_kind(%{stage: :done}), do: :done
   defp notification_kind(_task), do: nil
 
-  @spec enqueue(atom() | nil, Ash.Resource.record()) :: :ok
+  @spec enqueue(atom() | nil, Ash.Resource.Record.t()) :: :ok
   defp enqueue(nil, _task), do: :ok
 
   defp enqueue(kind, task) do
