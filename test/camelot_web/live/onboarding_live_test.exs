@@ -7,6 +7,7 @@ defmodule CamelotWeb.OnboardingLiveTest do
   alias Camelot.Accounts.User
   alias Camelot.Board.Task
   alias Camelot.Projects.Project
+  alias CamelotWeb.Onboarding.AgentKeyForm
 
   require Ash.Query
 
@@ -179,7 +180,7 @@ defmodule CamelotWeb.OnboardingLiveTest do
 
       assert has_element?(view, "#{@open_modal} #{@key_form}")
 
-      for kind <- ~w(claude_api_key openai_api_key kimi_api_key) do
+      for kind <- AgentKeyForm.kind_values() do
         assert has_element?(view, "#{@key_form} select option[value=#{kind}]")
         assert has_element?(view, "#onboarding-key-hint-#{kind}")
       end

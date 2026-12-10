@@ -14,6 +14,7 @@ defmodule CamelotWeb.OnboardingComponents do
   use CamelotWeb, :html
 
   alias CamelotWeb.Layouts
+  alias CamelotWeb.Onboarding
   alias CamelotWeb.Onboarding.AgentKeyForm
   alias CamelotWeb.Onboarding.Status
   alias Phoenix.HTML.Form
@@ -227,27 +228,49 @@ defmodule CamelotWeb.OnboardingComponents do
     """
   end
 
-  @key_kinds [
-    {"claude_api_key", "Claude", "agents/claude-code",
-     "Claude: a subscription token (run claude setup-token) or an " <>
-       "Anthropic Console API key."},
-    {"openai_api_key", "OpenAI", "agents/codex", "OpenAI: an API key from the OpenAI platform, for Codex."},
-    {"kimi_api_key", "Kimi", "agents/kimi-code",
-     "Kimi: a Kimi Code Console or Kimi Open Platform key — we detect " <>
-       "which."}
-  ]
+  # Label, docs path and hint for every kind the step accepts,
+  # keyed by the kind string the form posts. Built from
+  # `Onboarding.agent_key_kinds/0` so the select and the hints
+  # can never offer a kind the other side does not know.
+  @key_kind_copy %{
+    claude_api_key:
+      {"Claude", "agents/claude-code",
+       "Claude: a subscription token (run claude setup-token) or an " <>
+         "Anthropic Console API key."},
+    openai_api_key: {"OpenAI", "agents/codex", "OpenAI: an API key from the OpenAI platform, for Codex."},
+    kimi_api_key:
+      {"Kimi", "agents/kimi-code",
+       "Kimi: a Kimi Code Console or Kimi Open Platform key — we " <>
+         "detect which."}
+  }
+
+  @key_kinds Enum.map(Onboarding.agent_key_kinds(), fn kind ->
+               case Map.fetch(@key_kind_copy, kind) do
+                 {:ok, {label, docs, hint}} ->
+                   {Atom.to_string(kind), {label, docs, hint}}
+
+                 :error ->
+                   raise CompileError,
+                     description:
+                       "#{inspect(__MODULE__)} has no label, docs " <>
+                         "path or hint for agent key kind " <>
+                         "#{inspect(kind)}; add it to @key_kind_copy"
+               end
+             end)
+
+  @key_kind_map Map.new(@key_kinds)
 
   defp kind_options do
-    Enum.map(@key_kinds, fn {kind, label, _docs, _hint} -> {label, kind} end)
+    Enum.map(@key_kinds, fn {kind, {label, _docs, _hint}} -> {label, kind} end)
   end
 
-  defp key_hint(kind), do: elem(key_kind(kind), 3)
+  defp key_hint(kind), do: kind |> key_kind() |> elem(2)
 
   defp key_docs_url(kind) do
-    Layouts.docs_url() <> "/" <> elem(key_kind(kind), 2)
+    Layouts.docs_url() <> "/" <> (kind |> key_kind() |> elem(1))
   end
 
-  defp key_kind(kind), do: List.keyfind!(@key_kinds, kind, 0)
+  defp key_kind(kind), do: Map.fetch!(@key_kind_map, kind)
 
   defp error_field_label(:kind), do: "Key type"
   defp error_field_label(:value), do: "Key"
