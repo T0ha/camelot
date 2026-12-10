@@ -46,7 +46,7 @@ defmodule Camelot.Scheduling.Windows do
     now
     |> DateTime.truncate(:second)
     |> Map.put(:second, 0)
-    |> DateTime.add(wait * 60, :second)
+    |> DateTime.shift(minute: wait)
   end
 
   defp covers?(%RunWindow{start_minute: start, end_minute: finish}, minute) do

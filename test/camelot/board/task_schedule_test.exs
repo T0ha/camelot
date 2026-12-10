@@ -29,7 +29,7 @@ defmodule Camelot.Board.TaskScheduleTest do
     )
   end
 
-  defp later(seconds), do: DateTime.add(DateTime.utc_now(), seconds, :second)
+  defp later(seconds), do: DateTime.shift(DateTime.utc_now(), second: seconds)
 
   test "new tasks inherit everything", ctx do
     {:ok, task} = create(ctx)

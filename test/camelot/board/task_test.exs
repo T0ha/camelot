@@ -1005,7 +1005,7 @@ defmodule Camelot.Board.TaskTest do
   describe "pause and resume" do
     test "pauses a queued task with a reset time and reason", ctx do
       {:ok, task} = create_task(ctx.project, ctx.user)
-      reset_at = DateTime.add(DateTime.utc_now(), 3600, :second)
+      reset_at = DateTime.shift(DateTime.utc_now(), hour: 1)
 
       assert {:ok, paused} =
                Ash.update(
@@ -1026,7 +1026,7 @@ defmodule Camelot.Board.TaskTest do
       {:ok, task} = Ash.update(task, %{last_error: "boom"}, action: :mark_error)
       {:ok, task} = Ash.update(task, %{}, action: :retry)
 
-      reset_at = DateTime.add(DateTime.utc_now(), 60, :second)
+      reset_at = DateTime.shift(DateTime.utc_now(), minute: 1)
 
       assert {:ok, paused} =
                Ash.update(
@@ -1043,7 +1043,7 @@ defmodule Camelot.Board.TaskTest do
       {:ok, task} = Ash.update(task, %{}, action: :begin_work)
       assert task.state == :in_progress
 
-      reset_at = DateTime.add(DateTime.utc_now(), 3600, :second)
+      reset_at = DateTime.shift(DateTime.utc_now(), hour: 1)
 
       assert {:ok, paused} =
                Ash.update(
@@ -1084,7 +1084,7 @@ defmodule Camelot.Board.TaskTest do
 
     test "resume_paused re-queues and clears pause fields", ctx do
       {:ok, task} = create_task(ctx.project, ctx.user)
-      reset_at = DateTime.add(DateTime.utc_now(), 3600, :second)
+      reset_at = DateTime.shift(DateTime.utc_now(), hour: 1)
 
       {:ok, paused} =
         Ash.update(
@@ -1108,7 +1108,7 @@ defmodule Camelot.Board.TaskTest do
 
     test "reset clears pause fields", ctx do
       {:ok, task} = create_task(ctx.project, ctx.user)
-      reset_at = DateTime.add(DateTime.utc_now(), 3600, :second)
+      reset_at = DateTime.shift(DateTime.utc_now(), hour: 1)
 
       {:ok, paused} =
         Ash.update(

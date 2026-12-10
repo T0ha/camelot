@@ -281,13 +281,13 @@ defmodule CamelotWeb.UsageSchedulingLiveTest do
     end
 
     test "a card due soon shows it was promoted", ctx do
-      task = task!(ctx, %{deadline_at: DateTime.add(DateTime.utc_now(), 3 * 3600, :second)})
+      task = task!(ctx, %{deadline_at: DateTime.shift(DateTime.utc_now(), hour: 3)})
 
       {:ok, view, _html} = live(ctx.conn, ~p"/")
 
       refute has_element?(view, "#task-#{task.id}-schedule")
 
-      task = task!(ctx, %{deadline_at: DateTime.add(DateTime.utc_now(), 10 * 60, :second)})
+      task = task!(ctx, %{deadline_at: DateTime.shift(DateTime.utc_now(), minute: 10)})
       {:ok, view, _html} = live(ctx.conn, ~p"/")
 
       assert view |> element("#task-#{task.id}-schedule") |> render() =~ "deadline"

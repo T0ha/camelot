@@ -6,7 +6,7 @@ defmodule Camelot.Scheduling.WindowsTest do
 
   # 2026-10-19 is a Monday.
   defp at(day_offset, hour, minute) do
-    DateTime.add(~U[2026-10-19 00:00:00Z], day_offset * 86_400 + hour * 3600 + minute * 60, :second)
+    DateTime.shift(~U[2026-10-19 00:00:00Z], second: day_offset * 86_400 + hour * 3600 + minute * 60)
   end
 
   defp window(start_minute, end_minute) do
@@ -21,7 +21,7 @@ defmodule Camelot.Scheduling.WindowsTest do
     end
 
     test "ignores seconds" do
-      assert Windows.minute_of_week(DateTime.add(at(1, 0, 0), 59, :second)) == 1440
+      assert Windows.minute_of_week(DateTime.shift(at(1, 0, 0), second: 59)) == 1440
     end
   end
 
@@ -71,7 +71,7 @@ defmodule Camelot.Scheduling.WindowsTest do
     end
 
     test "drops seconds from now" do
-      now = DateTime.add(at(0, 8, 0), 42, :second)
+      now = DateTime.shift(at(0, 8, 0), second: 42)
       assert Windows.next_start([window(540, 600)], now) == at(0, 9, 0)
     end
 

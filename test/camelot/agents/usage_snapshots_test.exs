@@ -8,18 +8,18 @@ defmodule Camelot.Agents.UsageSnapshotsTest do
 
   @now ~U[2026-10-19 12:00:00.000000Z]
 
-  defp weekly(percent, resets_at \\ DateTime.add(@now, 3 * 86_400, :second)) do
+  defp weekly(percent, resets_at \\ DateTime.shift(@now, day: 3)) do
     %{window: :weekly, used_percent: percent, resets_at: resets_at}
   end
 
   defp monthly(percent) do
-    %{window: :monthly, used_percent: percent, resets_at: DateTime.add(@now, 20 * 86_400, :second)}
+    %{window: :monthly, used_percent: percent, resets_at: DateTime.shift(@now, day: 20)}
   end
 
   # For tests that read against the real clock: a window anchored on
   # `@now` expires once the wall clock passes `@now + 3 days`.
   defp live_weekly(percent) do
-    weekly(percent, DateTime.add(DateTime.utc_now(), 3 * 86_400, :second))
+    weekly(percent, DateTime.shift(DateTime.utc_now(), day: 3))
   end
 
   defp credential!(user, kind \\ :claude_api_key) do
@@ -54,7 +54,7 @@ defmodule Camelot.Agents.UsageSnapshotsTest do
 
     test "writes one row per window" do
       user = user!()
-      session = %{window: :session, used_percent: 40.0, resets_at: DateTime.add(@now, 3600, :second)}
+      session = %{window: :session, used_percent: 40.0, resets_at: DateTime.shift(@now, hour: 1)}
 
       assert {:ok, rows} =
                UsageSnapshots.record(user.id, :claude_api_key, [weekly(23.0), session], :cli)
@@ -84,7 +84,7 @@ defmodule Camelot.Agents.UsageSnapshotsTest do
         UsageSnapshots.record(
           user.id,
           :claude_api_key,
-          [weekly(90.0, DateTime.add(@now, -60, :second))],
+          [weekly(90.0, DateTime.shift(@now, minute: -1))],
           :cli
         )
 
@@ -148,7 +148,7 @@ defmodule Camelot.Agents.UsageSnapshotsTest do
     test "a manual reading adds Camelot's own run time since it was taken" do
       user = user!()
       agent = agent!("codex")
-      observed_at = DateTime.add(DateTime.utc_now(), -3600, :second)
+      observed_at = DateTime.shift(DateTime.utc_now(), hour: -1)
 
       {:ok, _} =
         UsageSnapshots.record(user.id, :openai_api_key, [live_weekly(5.0)], :manual, observed_at: observed_at)

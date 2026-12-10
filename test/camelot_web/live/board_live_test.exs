@@ -694,7 +694,7 @@ defmodule CamelotWeb.BoardLiveTest do
             creator_id: ctx.user.id,
             stage: :executing,
             state: :queued,
-            start_at: DateTime.add(DateTime.utc_now(), 3600)
+            start_at: DateTime.shift(DateTime.utc_now(), hour: 1)
           },
           attrs
         )
@@ -722,7 +722,7 @@ defmodule CamelotWeb.BoardLiveTest do
       {:ok, view, _html} = live(ctx.conn, ~p"/")
       assert has_element?(view, "#column-todo", task.title)
 
-      Ash.Seed.update!(task, %{start_at: DateTime.add(DateTime.utc_now(), -60)})
+      Ash.Seed.update!(task, %{start_at: DateTime.shift(DateTime.utc_now(), minute: -1)})
       send(view.pid, {:task_updated, task})
 
       assert has_element?(view, "#column-executing", task.title)
@@ -731,7 +731,7 @@ defmodule CamelotWeb.BoardLiveTest do
 
     test "re-reads the board when the nearest start time arrives", ctx do
       task =
-        waiting_card!(ctx, %{start_at: DateTime.add(DateTime.utc_now(), 1, :second)})
+        waiting_card!(ctx, %{start_at: DateTime.shift(DateTime.utc_now(), second: 1)})
 
       {:ok, view, _html} = live(ctx.conn, ~p"/")
       assert has_element?(view, "#column-todo", task.title)
