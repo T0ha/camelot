@@ -6,7 +6,7 @@ defmodule Camelot.Projects.Membership.Senders.SendProjectInviteEmail do
 
   import Swoosh.Email
 
-  @spec deliver(Ash.Resource.record(), Ash.Resource.record()) :: :ok
+  @spec deliver(Ash.Resource.Record.t(), Ash.Resource.Record.t()) :: :ok
   def deliver(user, project) do
     email = to_string(user.email)
     url = project_url(project)

@@ -19,7 +19,7 @@ defmodule Camelot.Board.Task.Senders.SendStateChangeEmail do
     done: "is done."
   }
 
-  @spec send(Ash.Resource.record(), atom()) :: :ok
+  @spec send(Ash.Resource.Record.t(), atom()) :: :ok
   def send(task, kind) do
     new()
     |> from(Camelot.Mailer.from())

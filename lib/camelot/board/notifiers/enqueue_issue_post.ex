@@ -31,7 +31,7 @@ defmodule Camelot.Board.Notifiers.EnqueueIssuePost do
   defp kind(:approve_plan), do: "approved_in_camelot"
   defp kind(_action), do: nil
 
-  @spec enqueue(String.t() | nil, Ash.Resource.record()) :: :ok
+  @spec enqueue(String.t() | nil, Ash.Resource.Record.t()) :: :ok
   defp enqueue(nil, _task), do: :ok
 
   defp enqueue(kind, task) do

@@ -35,7 +35,7 @@ defmodule Camelot.Board.Task.Calculations.ScheduledWait do
   end
 
   @impl true
-  @spec calculate([Ash.Resource.record()], keyword(), map()) :: [map() | nil]
+  @spec calculate([Ash.Resource.Record.t()], keyword(), map()) :: [map() | nil]
   def calculate(tasks, _opts, _context) do
     now = DateTime.utc_now()
     {queued, _others} = Enum.split_with(tasks, &(&1.state == :queued))

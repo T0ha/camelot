@@ -12,7 +12,7 @@ defmodule Camelot.Board.Task.Senders.SendUsageLimitEmail do
     resumed: "Your tasks have resumed"
   }
 
-  @spec send(Ash.Resource.record(), atom(), String.t() | nil) :: :ok
+  @spec send(Ash.Resource.Record.t(), atom(), String.t() | nil) :: :ok
   def send(user, kind, window) do
     new()
     |> from(Camelot.Mailer.from())

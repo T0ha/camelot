@@ -45,14 +45,14 @@ defmodule CamelotWeb.ConnCase do
   session for authenticated test requests.
   """
   @spec register_and_log_in_user(%{conn: Plug.Conn.t()}) ::
-          %{conn: Plug.Conn.t(), user: Ash.Resource.record()}
+          %{conn: Plug.Conn.t(), user: Ash.Resource.Record.t()}
   def register_and_log_in_user(%{conn: conn}), do: log_in_with_role(conn, :user)
 
   @doc """
   Same as `register_and_log_in_user/1` but the user is created with `role: :admin`.
   """
   @spec register_and_log_in_admin(%{conn: Plug.Conn.t()}) ::
-          %{conn: Plug.Conn.t(), user: Ash.Resource.record()}
+          %{conn: Plug.Conn.t(), user: Ash.Resource.Record.t()}
   def register_and_log_in_admin(%{conn: conn}), do: log_in_with_role(conn, :admin)
 
   @doc """
@@ -61,8 +61,8 @@ defmodule CamelotWeb.ConnCase do
   when a test needs to log in as a specific user it created
   earlier (e.g. a project owner or a plain member).
   """
-  @spec log_in_user(Plug.Conn.t(), Ash.Resource.record()) ::
-          %{conn: Plug.Conn.t(), user: Ash.Resource.record()}
+  @spec log_in_user(Plug.Conn.t(), Ash.Resource.Record.t()) ::
+          %{conn: Plug.Conn.t(), user: Ash.Resource.Record.t()}
   def log_in_user(conn, user) do
     {:ok, token, _claims} = AshAuthentication.Jwt.token_for_user(user)
     user = %{user | __metadata__: Map.put(user.__metadata__, :token, token)}

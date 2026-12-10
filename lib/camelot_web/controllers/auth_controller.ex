@@ -18,7 +18,7 @@ defmodule CamelotWeb.AuthController do
   @spec success(
           Plug.Conn.t(),
           {atom(), atom()},
-          Ash.Resource.record(),
+          Ash.Resource.Record.t(),
           String.t() | nil
         ) :: Plug.Conn.t()
   def success(conn, {:github, :callback}, %User{} = user, _token) do

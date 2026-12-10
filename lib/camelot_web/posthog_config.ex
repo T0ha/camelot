@@ -59,11 +59,11 @@ defmodule CamelotWeb.PostHogConfig do
     }
   end
 
-  @spec distinct_id(Ash.Resource.record() | nil) :: String.t() | nil
+  @spec distinct_id(Ash.Resource.Record.t() | nil) :: String.t() | nil
   defp distinct_id(%{id: id}), do: id
   defp distinct_id(_no_user), do: nil
 
-  @spec email(Ash.Resource.record() | nil) :: String.t() | nil
+  @spec email(Ash.Resource.Record.t() | nil) :: String.t() | nil
   defp email(%{email: email}), do: to_string(email)
   defp email(_no_user), do: nil
 end

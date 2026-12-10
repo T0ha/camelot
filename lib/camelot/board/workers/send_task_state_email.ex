@@ -21,7 +21,7 @@ defmodule Camelot.Board.Workers.SendTaskStateEmail do
     :ok
   end
 
-  @spec notify?(Ash.Resource.record(), String.t()) :: boolean()
+  @spec notify?(Ash.Resource.Record.t(), String.t()) :: boolean()
   defp notify?(creator, "waiting_for_input"), do: creator.notify_on_waiting_for_input
   defp notify?(creator, "error"), do: creator.notify_on_error
   defp notify?(creator, "done"), do: creator.notify_on_done
