@@ -2,7 +2,7 @@ defmodule Camelot.Agents.AntigravityDefaults do
   @moduledoc """
   Canonical CLI defaults for the built-in `antigravity` agent template,
   written against the Google Antigravity CLI (`agy` 1.4.x). The flags
-  used here are also in the `--help` of 1.5.27, the release
+  used here are also in the `--help` of 1.5.28, the release
   `runner-images/agy/Dockerfile` pins.
 
   Single source of truth shared by `priv/repo/seeds.exs`, the data

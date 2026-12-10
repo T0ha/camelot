@@ -115,7 +115,7 @@ Workspace admins can review or tune the Antigravity template at
   container. The `ghcr.io/t0ha/camelot-runner-agy:latest` image is
   built from `runner-images/agy/Dockerfile`. Instead of running
   Google's install script (which always fetches the latest release),
-  it downloads one pinned `agy` release (1.5.27) per architecture,
+  it downloads one pinned `agy` release (1.5.28) per architecture,
   checks the SHA-512 Google publishes for it, and installs the binary
   as `/opt/agent-cli/bin/agy`. To move to a newer release, update the
   `AGY_RELEASE` and `AGY_SHA512_*` build args together. Build it locally with:
