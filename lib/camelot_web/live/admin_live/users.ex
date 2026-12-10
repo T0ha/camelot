@@ -9,8 +9,6 @@ defmodule CamelotWeb.AdminLive.Users do
   alias Camelot.Runtime.Runner.DockerApi
   alias Phoenix.LiveView.Socket
 
-  require Ash.Query
-
   @roles [:admin, :user]
 
   @impl true

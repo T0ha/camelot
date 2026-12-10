@@ -11,8 +11,6 @@ defmodule Camelot.Projects.Changes.SyncGithubIssuesImportTest do
   alias Camelot.Projects.Project
   alias Camelot.Support.StubPullRequestApi
 
-  require Ash.Query
-
   @owner_gh 1001
   @member_gh 1002
   @stranger_gh 1003

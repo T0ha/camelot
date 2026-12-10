@@ -170,7 +170,7 @@ defmodule Camelot.Runtime.TaskRunnerTest do
              |> length() == 1
     end
 
-    defp build_config(overrides \\ []) do
+    defp build_config(overrides) do
       Map.merge(
         struct(AgentConfig, parser: :raw_text, executable: "noop"),
         Map.new(overrides)

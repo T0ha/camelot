@@ -837,8 +837,6 @@ defmodule Camelot.Board.TaskTest do
     # to poll, so the test applies that same expression rather than
     # restating the filter.
     defp pr_stage_tasks do
-      require Ash.Query
-
       trigger = AshOban.Info.oban_trigger(Task, :check_pr_status)
 
       Task

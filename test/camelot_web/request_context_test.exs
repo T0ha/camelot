@@ -20,8 +20,6 @@ defmodule CamelotWeb.RequestContextTest do
   alias Camelot.Board.Task
   alias Camelot.Projects.Project
 
-  require Logger
-
   setup :register_and_log_in_user
 
   setup %{user: user} do
