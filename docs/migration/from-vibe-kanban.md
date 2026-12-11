@@ -7,6 +7,11 @@
 ---
 # Migrate from Vibe Kanban
 
+Camelot AI is an open-source Vibe Kanban alternative: a board that runs
+Claude Code, Kimi Code or Codex on your GitHub issues, each in its own
+container, and waits for you to approve the plan before any code is
+written.
+
 ## Who this is for
 
 You used Vibe Kanban to manage AI coding agents on a kanban board and
@@ -38,7 +43,9 @@ your team and backed by something durable, Camelot AI is that board.
   `camelot:approved` label, or request changes with any other
   comment. When the pull request merges, Camelot AI posts a summary
   comment and closes the issue. The whole loop lives where your team
-  already works.
+  already works; see the
+  [GitHub issues workflow](../guides/github-issues-workflow.md) for
+  the labels and commands.
 - **A plan gate on every task.** Nothing is implemented until you
   approve the plan, on the issue or in the Camelot AI UI.
 - **Projects with multiple collaborators.** Invite teammates by email
@@ -91,3 +98,5 @@ task; that is the fastest way to recreate your open items.
 - [Vibe Kanban shutdown notice](https://www.vibekanban.com/)
 - [Nimbalyst on the Vibe Kanban transition](https://nimbalyst.com/blog/vibe-kanban)
 - [Mark Ferree's review of Vibe Kanban](https://markferree.com/writing/vibe-kanban-review/)
+
+Try it: [sign in with GitHub](https://camelotai.tech/?utm_source=docs&utm_medium=referral&utm_campaign=open-doors).
