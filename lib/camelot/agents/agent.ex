@@ -186,20 +186,6 @@ defmodule Camelot.Agents.Agent do
       description("Output parser strategy")
     end
 
-    attribute :pr_url_pattern, :string do
-      allow_nil?(false)
-      public?(true)
-      default("https://github\\.com/[^\\s]+/pull/(\\d+)")
-      description("Regex for extracting the PR URL + number from output")
-    end
-
-    attribute :question_phrases, {:array, :string} do
-      allow_nil?(false)
-      public?(true)
-      default([])
-      description("Phrases that mark output as a clarifying question")
-    end
-
     attribute :base_retry_delay_ms, :integer do
       allow_nil?(false)
       public?(true)
@@ -284,8 +270,6 @@ defmodule Camelot.Agents.Agent do
         :internal_tools,
         :env_vars,
         :parser,
-        :pr_url_pattern,
-        :question_phrases,
         :base_retry_delay_ms,
         :max_retries,
         :runner_image,
@@ -315,8 +299,6 @@ defmodule Camelot.Agents.Agent do
         :internal_tools,
         :env_vars,
         :parser,
-        :pr_url_pattern,
-        :question_phrases,
         :base_retry_delay_ms,
         :max_retries,
         :runner_image,
