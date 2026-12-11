@@ -98,6 +98,37 @@ defmodule Camelot.Runtime.OutputContract do
     pr: ["done", "question", "blocked"]
   }
 
+  @doc """
+  How to fill in the result object for `stage`, for a system prompt:
+  which `decision` to pick when, and which field carries what.
+  """
+  @spec decision_guide(stage()) :: String.t()
+  def decision_guide(:planning) do
+    ~s(Set decision="plan" with the complete implementation plan in ) <>
+      ~s(Markdown under plan when you are ready for approval \(and ) <>
+      ~s(plan_file set to the absolute path of any file you wrote the ) <>
+      ~s(full plan to\), or decision="question" with specific questions ) <>
+      ~s(under questions when you need input or a decision before ) <>
+      ~s(planning can complete.)
+  end
+
+  def decision_guide(:executing) do
+    ~s(Set decision="pr" with the pull request's URL under pr_url and ) <>
+      ~s(a short summary under summary once the pull request is open; ) <>
+      ~s(decision="question" with specific questions under questions ) <>
+      ~s(when you need input or a decision to continue; or ) <>
+      ~s(decision="blocked" with the reason under reason when you ) <>
+      ~s(cannot finish and the user must act.)
+  end
+
+  def decision_guide(:pr) do
+    ~s(Set decision="done" with a short summary under summary once ) <>
+      ~s(your fixes are pushed; decision="question" with specific ) <>
+      ~s(questions under questions when you need input or a decision to ) <>
+      ~s(continue; or decision="blocked" with the reason under reason ) <>
+      ~s(when you cannot finish and the user must act.)
+  end
+
   @doc "The stages that end with a result object."
   @spec stages() :: [stage()]
   def stages, do: [:planning, :executing, :pr]

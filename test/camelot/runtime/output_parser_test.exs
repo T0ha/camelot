@@ -270,7 +270,7 @@ defmodule Camelot.Runtime.OutputParserTest do
                OutputParser.parse(:claude_code_json, buffer)
     end
 
-    test "collects all top-level assistant text blocks" do
+    test "a prose result is never structured output" do
       buffer =
         Enum.map_join(
           [
@@ -278,30 +278,45 @@ defmodule Camelot.Runtime.OutputParserTest do
             %{
               "type" => "assistant",
               "parent_tool_use_id" => nil,
-              "message" => %{"content" => [%{"type" => "text", "text" => "Here is my question with options."}]}
+              "message" => %{"content" => [%{"type" => "text", "text" => "Could you confirm the DB?"}]}
             },
-            %{
-              "type" => "assistant",
-              "parent_tool_use_id" => "toolu_sub",
-              "message" => %{"content" => [%{"type" => "text", "text" => "sub-agent chatter"}]}
-            },
-            %{
-              "type" => "assistant",
-              "parent_tool_use_id" => nil,
-              "message" => %{"content" => [%{"type" => "text", "text" => "I'll wait for your decision."}]}
-            },
-            %{"type" => "result", "is_error" => false, "result" => "I'll wait for your decision."}
+            %{"type" => "result", "is_error" => false, "result" => "Could you confirm the DB?"}
           ],
           "\n",
           &Jason.encode!/1
         )
 
       assert {:ok, parsed} = OutputParser.parse(:claude_code_json, buffer)
-      # Sub-agent text (non-nil parent_tool_use_id) is excluded; order preserved.
-      assert parsed.assistant_texts == [
-               "Here is my question with options.",
-               "I'll wait for your decision."
-             ]
+      assert parsed.result_text == "Could you confirm the DB?"
+      assert is_nil(parsed.structured)
+      refute Map.has_key?(parsed, :assistant_texts)
+    end
+
+    test "a JSON result object stands in for a missing structured_output" do
+      result = ~s(```json\n{"decision":"pr","pr_url":"https://github.com/o/r/pull/3"}\n```)
+      buffer = Jason.encode!(%{"type" => "result", "is_error" => false, "result" => result})
+
+      assert {:ok, parsed} = OutputParser.parse(:claude_code_json, buffer)
+
+      assert parsed.structured == %{
+               "decision" => "pr",
+               "pr_url" => "https://github.com/o/r/pull/3"
+             }
+    end
+
+    test "an empty result with an ExitPlanMode denial is not turned into a plan" do
+      buffer =
+        Jason.encode!(%{
+          "type" => "result",
+          "result" => "",
+          "permission_denials" => [
+            %{"tool_name" => "ExitPlanMode", "tool_use_id" => "t1", "tool_input" => %{"plan" => "P"}}
+          ]
+        })
+
+      assert {:ok, parsed} = OutputParser.parse(:claude_code_json, buffer)
+      assert parsed.result_text == ""
+      assert [%{"tool_name" => "ExitPlanMode"}] = parsed.permission_denials
     end
 
     test "surfaces structured_output from a stream-json result event" do
@@ -347,7 +362,27 @@ defmodule Camelot.Runtime.OutputParserTest do
       assert is_nil(parsed.num_turns)
       assert is_nil(parsed.usage)
       assert is_nil(parsed.structured)
-      assert parsed.assistant_texts == []
+    end
+
+    test "a bare JSON result object becomes structured output" do
+      buffer = ~s(Working...\n{"decision":"done","summary":"Fixed CI."}\n)
+
+      assert {:ok, parsed} = OutputParser.parse(:raw_text, buffer)
+      assert parsed.structured == %{"decision" => "done", "summary" => "Fixed CI."}
+    end
+
+    test "a fenced JSON result object becomes structured output" do
+      buffer = ~s(```json\n{"decision":"blocked","reason":"No access"}\n```)
+
+      assert {:ok, parsed} = OutputParser.parse(:raw_text, buffer)
+      assert parsed.structured == %{"decision" => "blocked", "reason" => "No access"}
+    end
+
+    test "prose is never structured output, even when it names a PR" do
+      buffer = "Opened https://github.com/o/r/pull/1 for review."
+
+      assert {:ok, parsed} = OutputParser.parse(:raw_text, buffer)
+      assert is_nil(parsed.structured)
     end
   end
 
@@ -366,11 +401,7 @@ defmodule Camelot.Runtime.OutputParserTest do
     test "drops the progress narration Codex emits ahead of the answer" do
       assert {:ok, parsed} = OutputParser.parse(:codex_jsonl, codex_stream())
 
-      # "Investigating the config path." is its own agent_message item,
-      # emitted before the plan. Joining it in would prefix every plan
-      # with throat-clearing and push a clarifying question past the
-      # 500-character ceiling that marks one as a question.
-      assert parsed.assistant_texts == ["## Plan\n\n1. Do the thing."]
+      assert parsed.result_text == "## Plan\n\n1. Do the thing."
       refute parsed.result_text =~ "Investigating"
     end
 
@@ -442,23 +473,7 @@ defmodule Camelot.Runtime.OutputParserTest do
 
       assert {:ok, parsed} = OutputParser.parse(:codex_jsonl, buffer)
       assert parsed.result_text == ""
-      assert parsed.assistant_texts == []
-    end
-
-    test "a short question is left short enough for TaskRunner to recognise" do
-      buffer =
-        Enum.join(
-          [
-            ~s({"type":"item.completed","item":{"id":"i0","type":"agent_message","text":"Looking into the config path and the admin screens now."}}),
-            ~s({"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"Is the model global or per-chat?"}}),
-            ~s({"type":"turn.completed","usage":{}})
-          ],
-          "\n"
-        )
-
-      assert {:ok, parsed} = OutputParser.parse(:codex_jsonl, buffer)
-      assert parsed.result_text == "Is the model global or per-chat?"
-      assert String.length(parsed.result_text) < 500
+      assert is_nil(parsed.structured)
     end
 
     test "surfaces a schema-validated final message as structured output" do
@@ -505,7 +520,6 @@ defmodule Camelot.Runtime.OutputParserTest do
       assert {:ok, parsed} = OutputParser.parse(:antigravity_json, agy_stream())
 
       assert parsed.result_text == "## Plan\n\n1. Do the thing."
-      assert parsed.assistant_texts == ["## Plan\n\n1. Do the thing."]
       assert parsed.num_turns == 3
       assert parsed.usage == %{"input_tokens" => 1200, "output_tokens" => 80}
       assert is_nil(parsed.cost_usd)
@@ -539,7 +553,17 @@ defmodule Camelot.Runtime.OutputParserTest do
              }
 
       assert parsed.result_text == ""
-      assert parsed.assistant_texts == []
+    end
+
+    test "a JSON-only response becomes structured output without a schema flag" do
+      buffer =
+        agy_result(%{
+          "response" => ~s({"decision":"done","summary":"Pushed fixes."}),
+          "status" => "SUCCESS"
+        })
+
+      assert {:ok, parsed} = OutputParser.parse(:antigravity_json, buffer)
+      assert parsed.structured == %{"decision" => "done", "summary" => "Pushed fixes."}
     end
 
     test "tolerates log noise around the event stream" do
@@ -622,7 +646,6 @@ defmodule Camelot.Runtime.OutputParserTest do
       assert {:ok, parsed} = OutputParser.parse(:kimi_jsonl, kimi_tool_run())
 
       assert parsed.result_text == ~s(a.txt said "hello", so b.txt now says "world".)
-      assert parsed.assistant_texts == [parsed.result_text]
       assert is_nil(parsed.structured)
       assert is_nil(parsed.usage)
       assert is_nil(parsed.cost_usd)
@@ -662,7 +685,7 @@ defmodule Camelot.Runtime.OutputParserTest do
       assert is_nil(parsed.structured)
     end
 
-    test "interim narration alongside tool calls is collected" do
+    test "the final content after interim narration is the result" do
       buffer =
         Enum.join(
           [
@@ -676,7 +699,7 @@ defmodule Camelot.Runtime.OutputParserTest do
 
       assert {:ok, parsed} = OutputParser.parse(:kimi_jsonl, buffer)
       assert parsed.result_text == "Created f.txt."
-      assert length(parsed.assistant_texts) == 2
+      assert is_nil(parsed.structured)
     end
 
     test "a failed prompt is an error carrying the CLI's message" do

@@ -31,6 +31,8 @@ defmodule Camelot.Agents.CodexDefaults do
   per agent, at `/agents`) to tighten that.
   """
 
+  alias Camelot.Runtime.OutputContract
+
   @base_args ["exec", "--json", "--skip-git-repo-check", "--color", "never"]
 
   @doc """
@@ -135,58 +137,59 @@ defmodule Camelot.Agents.CodexDefaults do
   @spec runner_image() :: String.t()
   def runner_image, do: "ghcr.io/t0ha/camelot-runner-codex:latest"
 
-  @planning_system_prompt "You are in planning mode: investigate the " <>
-                            "repository read-only and do not modify, " <>
-                            "create, or delete any file. Your final message " <>
-                            "is validated against a JSON Schema. Set " <>
-                            ~s(decision="plan" with the complete ) <>
-                            "implementation plan in Markdown under `plan` " <>
-                            "when you are ready for approval, or " <>
-                            ~s(decision="question" with specific questions ) <>
-                            "under `questions` when you need input or a " <>
-                            "decision before planning can complete. Leave " <>
-                            "the field you are not using null."
+  @planning_system_prompt_head "You are in planning mode: investigate the " <>
+                                 "repository read-only and do not modify, " <>
+                                 "create, or delete any file. "
 
   @doc "Literal default system prompt for the planning run."
   @spec planning_system_prompt() :: String.t()
-  def planning_system_prompt, do: @planning_system_prompt
+  def planning_system_prompt do
+    @planning_system_prompt_head <> result_instructions(:planning)
+  end
 
   @doc "Slug of the `PromptTemplate` row holding the planning system prompt."
   @spec planning_system_prompt_slug() :: String.t()
   def planning_system_prompt_slug, do: "codex_planning_system_prompt"
 
-  @execution_system_prompt "You are running fully autonomously in a " <>
-                             "headless, single-turn session: there is no " <>
-                             "interactive user to answer you and no follow-up " <>
-                             "turn, so you must complete the whole task before " <>
-                             "your turn ends. Do NOT run any command in the " <>
-                             "background; run every command (tests, builds, " <>
-                             "git) synchronously and wait for it to finish " <>
-                             "inline. Do NOT stop to wait for a notification, " <>
-                             "approval, or confirmation — the plan is already " <>
-                             "approved. Finish the task by opening a pull " <>
-                             "request with `gh pr create`, and print the " <>
-                             "resulting PR URL as the last line of your final " <>
-                             "message so it is captured."
+  @execution_system_prompt_head "You are running fully autonomously in a " <>
+                                  "headless, single-turn session: there is no " <>
+                                  "interactive user to answer you and no " <>
+                                  "follow-up turn, so you must complete the " <>
+                                  "whole task before your turn ends. Do NOT " <>
+                                  "run any command in the background; run " <>
+                                  "every command (tests, builds, git) " <>
+                                  "synchronously and wait for it to finish " <>
+                                  "inline. Do NOT stop to wait for a " <>
+                                  "notification, approval, or confirmation — " <>
+                                  "the plan is already approved. Finish the " <>
+                                  "task by opening a pull request with " <>
+                                  "`gh pr create`, then end by returning the " <>
+                                  "result object. "
 
   @doc "Literal default system prompt for the execution run."
   @spec execution_system_prompt() :: String.t()
-  def execution_system_prompt, do: @execution_system_prompt
+  def execution_system_prompt do
+    @execution_system_prompt_head <> result_instructions(:executing)
+  end
 
   @doc "Slug of the `PromptTemplate` row holding the execution system prompt."
   @spec execution_system_prompt_slug() :: String.t()
   def execution_system_prompt_slug, do: "codex_execution_system_prompt"
 
-  @pr_system_prompt "You are addressing review feedback and CI failures on " <>
-                      "an existing pull request, autonomously and in a " <>
-                      "single turn. Push your fixes to the pull request's " <>
-                      "own branch — do not open a second pull request — and " <>
-                      "print the pull request URL as the last line of your " <>
-                      "final message."
+  @pr_system_prompt_head "You are addressing review feedback and CI " <>
+                           "failures on an existing pull request, " <>
+                           "autonomously and in a single turn. Push your " <>
+                           "fixes to the pull request's own branch — do not " <>
+                           "open a second pull request — then end by " <>
+                           "returning the result object. "
 
   @doc "Literal default system prompt for the pr-review run."
   @spec pr_system_prompt() :: String.t()
-  def pr_system_prompt, do: @pr_system_prompt
+  def pr_system_prompt, do: @pr_system_prompt_head <> result_instructions(:pr)
+
+  defp result_instructions(stage) do
+    "Your final message is validated against a JSON Schema. " <> OutputContract.decision_guide(stage) <> " Set the fields you are not using to null."
+  end
 
   @doc "Slug of the `PromptTemplate` row holding the pr-review system prompt."
   @spec pr_system_prompt_slug() :: String.t()
@@ -199,7 +202,7 @@ defmodule Camelot.Agents.CodexDefaults do
   cannot touch the workspace; executing and pr need to write files,
   run builds, and push, with no TTY available to approve at.
 
-  Planning also carries `--output-schema`, whose `{{output_schema_path}}`
+  Every stage carries `--output-schema`, whose `{{output_schema_path}}`
   placeholder `Camelot.Runtime.AgentConfig.resolve_output_schema_path/2`
   fills in with the path the run's schema is written to.
   """
@@ -212,68 +215,45 @@ defmodule Camelot.Agents.CodexDefaults do
         "--output-schema",
         "{{output_schema_path}}"
       ],
-      "executing" => ["--dangerously-bypass-approvals-and-sandbox"],
-      "pr" => ["--dangerously-bypass-approvals-and-sandbox"]
+      "executing" => [
+        "--dangerously-bypass-approvals-and-sandbox",
+        "--output-schema",
+        "{{output_schema_path}}"
+      ],
+      "pr" => [
+        "--dangerously-bypass-approvals-and-sandbox",
+        "--output-schema",
+        "{{output_schema_path}}"
+      ]
     }
   end
 
   @doc """
   Per-stage JSON Schema constraining the CLI's final message.
 
-  Only planning has one: it turns the plan-or-question decision from
-  something inferred out of prose into a machine-readable object, the
-  same contract `claude_code` gets from `--json-schema` (see
-  `docs/planning-output-contract.md`).
+  Every stage has one: the result object of
+  `Camelot.Runtime.OutputContract`, in its strict variant — the same
+  contract `claude_code` gets from `--json-schema` (see
+  `docs/agent-output-contract.md`).
   """
   @spec output_schema_by_stage() :: %{optional(String.t()) => String.t()}
   def output_schema_by_stage do
-    %{"planning" => planning_output_schema()}
+    Map.new(OutputContract.stages(), &{Atom.to_string(&1), output_schema(&1)})
   end
 
   @doc """
-  JSON Schema (encoded string) passed as `--output-schema` for planning.
+  JSON Schema (encoded string) passed as `--output-schema` for `stage`.
 
   Codex forwards this to OpenAI's *strict* structured-output mode,
   which is narrower than the schema `claude_code` uses:
   `additionalProperties` must be present and false, and **every**
   property must be listed in `required`. An optional field is
-  expressed as a nullable union instead — hence `["string", "null"]`
-  on `plan` and `["array", "null"]` on `questions`, either of which
-  comes back as `null` when the other is the answer. A schema that
+  expressed as a nullable union instead, which comes back as `null`
+  when the agent does not use it. A schema that
   breaks those rules fails the turn with a 400 before the model runs.
   """
-  @spec planning_output_schema() :: String.t()
-  def planning_output_schema do
-    Jason.encode!(%{
-      "type" => "object",
-      "additionalProperties" => false,
-      "properties" => %{
-        "decision" => %{
-          "type" => "string",
-          "enum" => ["plan", "question"],
-          "description" =>
-            ~s(Use "plan" when you have a complete implementation plan ) <>
-              ~s(ready for approval. Use "question" when you need input, a ) <>
-              ~s(decision, or clarification from the user before the plan ) <>
-              ~s(can be finalized.)
-        },
-        "plan" => %{
-          "type" => ["string", "null"],
-          "description" =>
-            ~s(The full implementation plan in Markdown. Required when ) <>
-              ~s(decision is "plan"; null otherwise.)
-        },
-        "questions" => %{
-          "type" => ["array", "null"],
-          "items" => %{"type" => "string"},
-          "description" =>
-            ~s(One clarifying question per item. Required when decision ) <>
-              ~s(is "question"; null otherwise.)
-        }
-      },
-      "required" => ["decision", "plan", "questions"]
-    })
-  end
+  @spec output_schema(OutputContract.stage()) :: String.t()
+  def output_schema(stage), do: OutputContract.strict_json_schema(stage)
 
   @doc """
   Per-stage system prompts as `{{prompt:<slug>}}` placeholders,
@@ -290,33 +270,6 @@ defmodule Camelot.Agents.CodexDefaults do
       "pr" => "{{prompt:#{pr_system_prompt_slug()}}}"
     }
   end
-
-  @question_phrases [
-    "could you",
-    "can you",
-    "please provide",
-    "please clarify",
-    "please specify",
-    "what would",
-    "which approach",
-    "do you want",
-    "would you like",
-    "waiting for",
-    "need more information",
-    "let me know"
-  ]
-
-  @doc """
-  Phrases marking planning output as a clarifying question.
-
-  A planning run answers through `planning_output_schema/0`, so these
-  are only the fallback path — a run whose structured decision is
-  missing (an older row without `output_schema_by_stage`, or a schema
-  a user has cleared at `/agents`) still has its free text checked for
-  a question.
-  """
-  @spec question_phrases() :: [String.t()]
-  def question_phrases, do: @question_phrases
 
   @doc """
   Output parser for this CLI: the `codex exec --json` event stream.

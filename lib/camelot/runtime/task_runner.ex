@@ -43,6 +43,7 @@ defmodule Camelot.Runtime.TaskRunner do
   alias Camelot.Github.Resolver
   alias Camelot.Runtime.AgentConfig
   alias Camelot.Runtime.EnvVarResolver
+  alias Camelot.Runtime.OutputContract
   alias Camelot.Runtime.OutputParser
   alias Camelot.Runtime.Progress
   alias Camelot.Runtime.RateLimitEvents
@@ -440,17 +441,15 @@ defmodule Camelot.Runtime.TaskRunner do
   end
 
   @doc """
-  Whether a parsed run produced nothing actionable: no result text, no
-  structured payload, no permission denials, and no non-blank assistant
-  turns. Such a run is retried (up to the agent's `max_retries`) and its
+  Whether a parsed run produced nothing at all: no result text, no
+  result object, and no permission denials. Such a run is retried (up to the agent's `max_retries`) and its
   session is marked `:empty`, rather than silently parking the task in
   `waiting_for_input`.
   """
   @spec empty_result?(term()) :: boolean()
   def empty_result?({:ok, parsed}) do
     blank?(parsed.result_text) and is_nil(parsed.structured) and
-      (parsed.permission_denials || []) == [] and
-      Enum.all?(parsed.assistant_texts || [], &blank?/1)
+      (parsed.permission_denials || []) == []
   end
 
   def empty_result?(_parsed), do: false
@@ -1023,17 +1022,6 @@ defmodule Camelot.Runtime.TaskRunner do
     transition(task, :mark_error, %{last_error: reason})
   end
 
-  # Variant used by paths where the CLI exited cleanly but the
-  # post-exit interpretation decided the task is in error (empty
-  # plan, no PR URL). `finish_session/4` has already written the
-  # session row with status :completed and an empty error_message;
-  # annotate it here so the UI can explain *why* the card jumped
-  # to :error instead of progressing.
-  defp mark_error_with_reason(state, task, reason) do
-    annotate_session_error(state.current_session_id, reason)
-    transition(task, :mark_error, %{last_error: reason})
-  end
-
   defp annotate_session_error(nil, _reason), do: :ok
 
   defp annotate_session_error(session_id, reason) do
@@ -1073,180 +1061,100 @@ defmodule Camelot.Runtime.TaskRunner do
   end
 
   # Normalises the parser output into the shape the stage handlers
-  # consume. `text` is the final result field (used for PR-URL scraping);
-  # `assistant_texts` is every top-level assistant turn (used when the
-  # plan/question lives in an earlier turn); `structured` is the
-  # `--json-schema` payload; `denials` the permission denials.
+  # consume: `structured` is the run's result object (see
+  # `Camelot.Runtime.OutputContract`) — the only thing routing reads;
+  # `text` is the final assistant text, shown to the user as context
+  # when there is no valid object but never parsed; `denials` are the
+  # CLI's structured permission-denial events.
   defp build_result(_state, {:ok, parsed}) do
     %{
       text: parsed.result_text,
       structured: parsed.structured,
-      assistant_texts: parsed.assistant_texts,
       denials: parsed.permission_denials
     }
   end
 
-  defp build_result(state, {:error, _}) do
-    %{text: state.output_buffer, structured: nil, assistant_texts: [], denials: []}
+  defp build_result(_state, {:error, _}) do
+    %{text: "", structured: nil, denials: []}
   end
 
-  # Planning routes on the `--json-schema` decision first (the reliable
-  # path: the agent emits `StructuredOutput` with {decision, plan,
-  # questions}). Everything below is a fallback for runs without a
-  # structured payload — legacy ExitPlanMode, tool-permission denials, or
-  # free text — and reads the FULL assistant transcript so a plan or
-  # question raised in an earlier turn is never lost to the trailing
-  # result sentence.
-  defp handle_task_result(state, %{stage: :planning} = task, result, task_id) do
-    case planning_action(state, result) do
-      {:submit_plan, plan} ->
-        submit_plan(task, plan, fetch_referenced_plan(plan, task_id), task_id)
-
-      {:request_input, text} ->
-        request_user_input(task, text, task_id)
-
-      :empty ->
-        Logger.warning("Empty plan for task #{task_id}, marking error")
-
-        mark_error_with_reason(
-          state,
-          task,
-          "Agent finished planning without producing a plan."
-        )
-    end
-  end
-
-  defp handle_task_result(state, %{stage: :executing} = task, result, task_id) do
-    real_denials = reject_internal_denials(state, result.denials)
-
-    cond do
-      questions = structured_questions(result.structured) ->
-        request_user_input(task, questions, task_id)
-
-      has_questions?(real_denials) or real_denials != [] ->
-        request_user_input(task, result.text, task_id)
-
-      true ->
-        maybe_create_pr(state, task, result.text, task_id)
-    end
-  end
-
-  defp handle_task_result(state, %{stage: :pr} = task, result, task_id) do
-    real_denials = reject_internal_denials(state, result.denials)
-
-    cond do
-      questions = structured_questions(result.structured) ->
-        request_user_input(task, questions, task_id)
-
-      has_questions?(real_denials) or real_denials != [] ->
-        request_user_input(task, result.text, task_id)
-
-      true ->
-        request_user_input(task, pr_review_message(result), task_id)
-    end
+  defp handle_task_result(state, %{stage: stage} = task, result, task_id)
+       when stage in [:planning, :executing, :pr] do
+    state
+    |> result_action(stage, result)
+    |> apply_action(state, task, task_id)
   end
 
   defp handle_task_result(_state, _task, _result, _task_id), do: :ok
 
-  # A clean PR-stage run with no question and no denials: surface the
-  # agent's summary so the waiting-for-input email always corresponds to a
-  # visible message. A genuinely empty run never reaches here — it is
-  # retried and marked `:empty` in `finalize_runner_exit`.
-  defp pr_review_message(result) do
-    case String.trim(result.text) do
-      "" ->
-        "I finished reviewing the PR. Please review the changes, or " <>
-          "reply with further guidance."
-
-      text ->
-        text
-    end
-  end
+  @type result_action ::
+          {:submit_plan, String.t(), String.t() | nil}
+          | {:request_input, String.t()}
+          | {:blocked, String.t()}
+          | {:pr, String.t() | nil}
+          | {:no_result, String.t()}
 
   @doc """
-  Decides the planning-stage outcome from a parsed runner result.
+  Decides a finished run's outcome from its result object.
 
-  Pure (no DB writes) so the routing can be unit-tested. Precedence:
-  the `--json-schema` structured decision, then legacy ExitPlanMode,
-  then tool-permission denials, then a free-text question, then a
-  plain plan; an empty result yields `:empty`.
+  Pure (no DB writes) so the routing can be unit-tested. Only the
+  result object (`result.structured`) and the CLI's permission-denial
+  events are read; the agent's prose (`result.text`) is passed through
+  as context, never parsed.
+
+  A `question` or `blocked` object and a `plan` win outright; otherwise
+  a non-internal permission denial routes to input; then an executing
+  `pr` is handed on for verification against the project's repository,
+  and a pr-stage `done` posts its summary. Anything else is
+  `{:no_result, text}`.
   """
-  @spec planning_action(t(), map()) ::
-          {:submit_plan, String.t()}
-          | {:request_input, String.t()}
-          | :empty
-  def planning_action(state, result) do
-    structured_action(result.structured) ||
-      fallback_action(state, result)
-  end
-
-  # The reliable path: a `--json-schema` decision.
-  defp structured_action(structured) do
-    cond do
-      plan = structured_plan(structured) -> {:submit_plan, plan}
-      questions = structured_questions(structured) -> {:request_input, questions}
-      true -> nil
-    end
-  end
-
-  # No structured payload: recover from a legacy ExitPlanMode denial,
-  # tool-permission denials, or the free-text transcript.
-  defp fallback_action(state, result) do
+  @spec result_action(t(), OutputContract.stage(), map()) :: result_action()
+  def result_action(state, stage, result) do
     real_denials = reject_internal_denials(state, result.denials)
-    full_text = planning_text(result)
-    plan_from_exit = extract_exit_plan(result.denials)
+    decision = OutputContract.decide(stage, result.structured)
 
-    cond do
-      plan_from_exit != nil ->
-        {:submit_plan, plan_from_exit}
-
-      has_questions?(real_denials) or real_denials != [] ->
-        {:request_input, if(full_text == "", do: "Agent needs tool permissions", else: full_text)}
-
-      question?(state, full_text) ->
-        {:request_input, full_text}
-
-      full_text == "" ->
-        :empty
-
-      true ->
-        {:submit_plan, full_text}
+    case {decision, real_denials} do
+      {{:question, questions}, _denials} -> {:request_input, questions}
+      {{:blocked, reason}, _denials} -> {:blocked, reason}
+      {{:plan, plan, plan_file}, _denials} -> {:submit_plan, plan, plan_file}
+      {_decision, [_ | _]} -> {:request_input, denial_text(result.text)}
+      {{:pr, pr_url, _summary}, []} -> {:pr, pr_url}
+      {{:done, summary}, []} -> {:request_input, done_text(summary)}
+      {:invalid, []} -> {:no_result, String.trim(result.text || "")}
     end
   end
 
-  # Prefer the full assistant transcript (all top-level turns) over the
-  # trailing result field, which is only the last turn.
-  defp planning_text(%{assistant_texts: [_ | _] = texts}) do
-    texts |> Enum.join("\n\n") |> String.trim()
-  end
-
-  defp planning_text(%{text: text}), do: String.trim(text || "")
-
-  # A structured "plan" decision carries the full plan text; return it
-  # only when non-empty so the caller can fall through otherwise.
-  defp structured_plan(%{"decision" => "plan", "plan" => plan}) when is_binary(plan) do
-    case String.trim(plan) do
-      "" -> nil
+  defp denial_text(text) do
+    case String.trim(text || "") do
+      "" -> "Agent needs tool permissions"
       trimmed -> trimmed
     end
   end
 
-  defp structured_plan(_), do: nil
-
-  # A structured "question" decision carries a list of questions; render
-  # them as a single message for the TaskMessage / UI.
-  defp structured_questions(%{"decision" => "question", "questions" => qs}) when is_list(qs) and qs != [] do
-    qs
-    |> Enum.map(&to_string/1)
-    |> Enum.map_join("\n", &("- " <> &1))
+  defp done_text(nil) do
+    "I finished reviewing the PR. Please review the changes, or reply " <>
+      "with further guidance."
   end
 
-  defp structured_questions(_), do: nil
+  defp done_text(summary), do: summary
 
-  defp maybe_create_pr(state, task, text, task_id) do
-    case execution_pr_outcome(state, task, text) do
-      {:pr, pr_url, pr_number} ->
-        record_pr(task, pr_url, pr_number, task_id)
+  defp apply_action({:submit_plan, plan, plan_file}, _state, task, task_id) do
+    submit_plan(task, plan, fetch_plan_file(plan_file, task_id), task_id)
+  end
+
+  defp apply_action({:request_input, text}, _state, task, task_id) do
+    request_user_input(task, text, task_id)
+  end
+
+  defp apply_action({:blocked, reason}, state, task, task_id) do
+    annotate_session_error(state.current_session_id, reason)
+    request_user_input(task, reason, task_id)
+  end
+
+  defp apply_action({:pr, pr_url}, state, task, task_id) do
+    case task |> load_for_pr() |> pr_outcome(pr_url) do
+      {:pr, url, number} ->
+        record_pr(task, url, number, task_id)
 
       :no_pr ->
         Logger.warning("Execution completed without PR for task #{task_id}")
@@ -1254,27 +1162,69 @@ defmodule Camelot.Runtime.TaskRunner do
     end
   end
 
-  @doc """
-  Decides whether an execution run produced a PR.
-
-  Prefers a URL scraped from the agent's final output; failing that,
-  falls back to querying GitHub for an open PR on the task's dedicated
-  `camelot/task-<id>` branch (guards a real PR whose URL never reached
-  stdout). Returns `:no_pr` when neither yields one.
-  """
-  @spec execution_pr_outcome(t(), Task.t(), String.t()) ::
-          {:pr, String.t(), pos_integer()} | :no_pr
-  def execution_pr_outcome(state, task, text) do
-    case extract_pr_info(state, text) do
-      {nil, _} -> github_pr_fallback(task)
-      {url, number} -> {:pr, url, number}
+  # Executing safety net: a run that ended without a valid object may
+  # still have opened its PR — look for one on the task's own branch
+  # (a GitHub API lookup, not text parsing) before asking the user.
+  defp apply_action({:no_result, text}, state, %{stage: :executing} = task, task_id) do
+    case task |> load_for_pr() |> find_pr_on_github() do
+      {:pr, url, number} -> record_pr(task, url, number, task_id)
+      :no_pr -> request_no_result_input(state, task, text, task_id)
     end
   end
 
-  defp github_pr_fallback(task) do
-    task = Ash.load!(task, [:project, creator: [:github_installations]], authorize?: false)
-    find_pr_on_github(task)
+  defp apply_action({:no_result, text}, state, task, task_id) do
+    request_no_result_input(state, task, text, task_id)
   end
+
+  @no_result "Agent finished without a valid result object."
+
+  defp request_no_result_input(state, task, text, task_id) do
+    Logger.warning("Task #{task_id} finished without a valid result object")
+    annotate_session_error(state.current_session_id, @no_result)
+    request_user_input(task, no_result_message(text), task_id)
+  end
+
+  defp no_result_message(""), do: @no_result
+
+  defp no_result_message(text) do
+    @no_result <> "\n\nThe agent's last message was:\n\n" <> text
+  end
+
+  defp load_for_pr(task) do
+    Ash.load!(task, [:project, creator: [:github_installations]], authorize?: false)
+  end
+
+  @doc """
+  Decides which PR an executing run produced, from its `pr_url`.
+
+  `task` must have its `project` loaded. The URL is accepted only when
+  its owner and repo are the project's `github_owner`/`github_repo`;
+  a missing URL, or one pointing at another repository, falls back to
+  an open PR on the task's own `camelot/task-<id>` branch. Returns
+  `:no_pr` when neither yields one.
+  """
+  @spec pr_outcome(Task.t(), String.t() | nil) ::
+          {:pr, String.t(), pos_integer()} | :no_pr
+  def pr_outcome(task, pr_url) do
+    case project_pr(task, pr_url) do
+      {:ok, number} -> {:pr, pr_url, number}
+      :error -> find_pr_on_github(task)
+    end
+  end
+
+  defp project_pr(%{project: %{github_owner: "" <> owner, github_repo: "" <> repo}}, pr_url) do
+    with {:ok, {url_owner, url_repo, number}} <- OutputContract.pull_request_ref(pr_url),
+         true <- same_name?(url_owner, owner) and same_name?(url_repo, repo) do
+      {:ok, number}
+    else
+      _mismatch -> :error
+    end
+  end
+
+  defp project_pr(_task, _pr_url), do: :error
+
+  # GitHub owner and repository names are case-insensitive.
+  defp same_name?(left, right), do: String.downcase(left) == String.downcase(right)
 
   defp find_pr_on_github(%{project: %{github_owner: nil}}), do: :no_pr
   defp find_pr_on_github(%{project: %{github_repo: nil}}), do: :no_pr
@@ -1301,9 +1251,9 @@ defmodule Camelot.Runtime.TaskRunner do
     end
   end
 
-  # Clean exit but no PR: keep the task recoverable instead of dead
-  # (:error). Route it to waiting_for_input with an explanation; a reply
-  # re-queues the executing stage with the conversation appended.
+  # The agent claimed a PR, but none could be verified in the project's
+  # repository: keep the task recoverable instead of dead (:error). A
+  # reply re-queues the executing stage with the conversation appended.
   defp request_no_pr_input(state, task, task_id) do
     reason =
       "Finished executing but no pull request was opened. Reply to have " <>
@@ -1313,41 +1263,13 @@ defmodule Camelot.Runtime.TaskRunner do
     request_user_input(task, reason, task_id)
   end
 
-  defp has_questions?(denials) do
-    Enum.any?(denials, &(&1["tool_name"] == "AskUserQuestion"))
-  end
-
   defp reject_internal_denials(state, denials) do
     internal = internal_tools(state)
-    Enum.reject(denials, &(&1["tool_name"] in internal))
+    Enum.reject(denials || [], &(&1["tool_name"] in internal))
   end
 
   defp internal_tools(%__MODULE__{config: %AgentConfig{internal_tools: tools}}), do: tools
   defp internal_tools(_), do: []
-
-  defp extract_exit_plan(denials) do
-    denials
-    |> Enum.find(&(&1["tool_name"] == "ExitPlanMode"))
-    |> case do
-      %{"tool_input" => %{"plan" => plan}} when is_binary(plan) -> plan
-      _ -> nil
-    end
-  end
-
-  defp extract_pr_info(state, text) when is_binary(text) do
-    case AgentConfig.compile_pr_url_pattern(state.config) do
-      nil ->
-        {nil, nil}
-
-      pattern ->
-        case Regex.run(pattern, text) do
-          [url, number] -> {url, String.to_integer(number)}
-          _ -> {nil, nil}
-        end
-    end
-  end
-
-  defp extract_pr_info(_state, _), do: {nil, nil}
 
   # `full_plan` is always written — nil clears a stale document left
   # from a previous planning round after `request_plan_changes`.
@@ -1365,19 +1287,14 @@ defmodule Camelot.Runtime.TaskRunner do
     end
   end
 
-  # Claude Code plan mode writes the complete plan to a file under
-  # `~/.claude/plans/` and returns only a pointer + summary. When the
-  # submitted plan references such a file, fetch the document from the
-  # still-running task workspace; on any failure fall back to nil so
-  # the task submits exactly as it would without this feature.
+  # A planning object may name a file the agent wrote the complete plan
+  # to (`plan_file`, e.g. Claude Code plan mode's `~/.claude/plans/…`).
+  # Fetch it from the still-running task workspace; on any failure fall
+  # back to nil so the task submits exactly as it would without one.
   @full_plan_max_bytes 512_000
 
-  defp fetch_referenced_plan(plan, task_id) do
-    case plan_file_reference(plan) do
-      nil -> nil
-      path -> read_plan_file(task_id, path)
-    end
-  end
+  defp fetch_plan_file(nil, _task_id), do: nil
+  defp fetch_plan_file(path, task_id), do: read_plan_file(task_id, path)
 
   defp read_plan_file(task_id, path) do
     case Runner.read_task_file(task_id, path) do
@@ -1401,22 +1318,6 @@ defmodule Camelot.Runtime.TaskRunner do
     end
   end
 
-  @doc """
-  Extracts the first `~/.claude/plans/*.md` file reference from a plan
-  text, or nil. Claude Code plan mode writes the full plan there and
-  returns only a pointer + summary; the path is matched both `~`- and
-  absolute-rooted (e.g. `/home/agent/.claude/plans/foo.md`).
-  """
-  @spec plan_file_reference(String.t() | nil) :: String.t() | nil
-  def plan_file_reference(plan) when is_binary(plan) do
-    case Regex.run(~r{(?:~|(?:/[\w.-]+)+)/\.claude/plans/[\w.-]+\.md}, plan) do
-      [path] -> path
-      nil -> nil
-    end
-  end
-
-  def plan_file_reference(_), do: nil
-
   defp request_user_input(task, text, task_id) do
     Ash.create!(TaskMessage, %{
       role: :assistant,
@@ -1436,21 +1337,6 @@ defmodule Camelot.Runtime.TaskRunner do
         Logger.warning("Failed #{action} for task #{task.id}: #{inspect(error)}")
     end
   end
-
-  @spec question?(t(), String.t()) :: boolean()
-  defp question?(state, text) do
-    short? = String.length(text) < 500
-    ends_with_question? = String.ends_with?(text, "?")
-    lowered = String.downcase(text)
-    phrases = question_phrases(state)
-
-    has_question_phrase? = Enum.any?(phrases, &String.contains?(lowered, &1))
-
-    short? and (ends_with_question? or has_question_phrase?)
-  end
-
-  defp question_phrases(%__MODULE__{config: %AgentConfig{question_phrases: p}}), do: p
-  defp question_phrases(_), do: []
 
   defp broadcast_task_update(task) do
     Phoenix.PubSub.broadcast(Camelot.PubSub, "task:#{task.id}", {:task_updated, task})

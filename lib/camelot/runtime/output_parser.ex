@@ -20,7 +20,14 @@ defmodule Camelot.Runtime.OutputParser do
     `tool`), interleaved with whatever the CLI and its `Bash` tool
     wrote to stderr. The last assistant `content` is the result; a
     JSON decision object in it is surfaced as `structured`.
-  - `:raw_text` passes the buffer through unchanged.
+  - `:raw_text` passes the buffer through unchanged, for custom
+    agents whose CLI has no structured-output mode.
+
+  Whatever the format, the run's result object (see
+  `Camelot.Runtime.OutputContract`) is surfaced as `structured`.
+  A CLI with a schema flag delivers it directly; otherwise the final
+  answer must itself be one JSON object, accepted as-is, unfenced, or
+  as its outermost `{…}`. Prose is never interpreted.
   """
 
   @type parser ::
@@ -44,8 +51,7 @@ defmodule Camelot.Runtime.OutputParser do
           num_turns: integer() | nil,
           usage: map() | nil,
           permission_denials: [permission_denial()],
-          structured: map() | nil,
-          assistant_texts: [String.t()]
+          structured: map() | nil
         }
 
   @spec parse(parser(), String.t()) ::
@@ -60,8 +66,7 @@ defmodule Camelot.Runtime.OutputParser do
        num_turns: nil,
        usage: nil,
        permission_denials: [],
-       structured: nil,
-       assistant_texts: []
+       structured: result_object(buffer)
      }}
   end
 
@@ -82,7 +87,7 @@ defmodule Camelot.Runtime.OutputParser do
   def parse(:kimi_jsonl, buffer) do
     events = decode_lines(buffer)
 
-    case {kimi_assistant_texts(events), kimi_error(buffer)} do
+    case {kimi_contents(events), kimi_error(buffer)} do
       {_texts, {:fatal, message}} -> {:error, "kimi error: " <> message}
       {[], {:usage, message}} -> {:error, "kimi error: " <> message}
       {[], :none} when events == [] -> {:error, "no JSON object found in output"}
@@ -96,18 +101,17 @@ defmodule Camelot.Runtime.OutputParser do
 
   def parse(:claude_code_json, buffer) do
     case extract_json(buffer) do
-      {result, objects} -> from_result(result, objects)
+      {:ok, result} -> from_result(result)
       :error -> {:error, "no JSON object found in output"}
     end
   end
 
-  defp from_result(%{"is_error" => true, "result" => message}, _objects) when is_binary(message) do
+  defp from_result(%{"is_error" => true, "result" => message}) when is_binary(message) do
     {:error, "claude error: " <> message}
   end
 
-  defp from_result(%{"result" => result} = data, objects) do
-    denials = parse_denials(data["permission_denials"])
-    {result_text, denials} = maybe_extract_plan(result, denials)
+  defp from_result(%{"result" => result} = data) do
+    result_text = result || ""
 
     {:ok,
      %{
@@ -117,13 +121,12 @@ defmodule Camelot.Runtime.OutputParser do
        duration_api_ms: data["duration_api_ms"],
        num_turns: data["num_turns"],
        usage: data["usage"],
-       permission_denials: denials,
-       structured: structured_output(data),
-       assistant_texts: assistant_texts(objects)
+       permission_denials: parse_denials(data["permission_denials"]),
+       structured: structured_output(data) || result_object(result_text)
      }}
   end
 
-  defp from_result(_data, _objects), do: {:error, "unexpected JSON structure"}
+  defp from_result(_data), do: {:error, "unexpected JSON structure"}
 
   @doc """
   Every decodable JSON object in `buffer`, in stream order. Exposed so
@@ -140,40 +143,15 @@ defmodule Camelot.Runtime.OutputParser do
   defp structured_output(%{"structured_output" => %{} = s}), do: s
   defp structured_output(_), do: nil
 
-  # Every top-level assistant text block, in stream order. The final
-  # `result` field is only the LAST assistant turn — often a trailing
-  # meta-sentence — so callers that need the full picture (e.g. a plan or
-  # a question emitted in an earlier turn) read these instead. Sub-agent
-  # turns (non-nil `parent_tool_use_id`) are skipped.
-  defp assistant_texts(objects) do
-    objects
-    |> Enum.filter(&(assistant_event?(&1) and top_level?(&1)))
-    |> Enum.flat_map(&text_blocks/1)
-    |> Enum.map(&String.trim/1)
-    |> Enum.reject(&(&1 == ""))
-  end
-
-  defp assistant_event?(%{"type" => "assistant"}), do: true
-  defp assistant_event?(_), do: false
-
-  defp text_blocks(%{"message" => %{"content" => content}}) when is_list(content) do
-    for %{"type" => "text", "text" => text} <- content, is_binary(text), do: text
-  end
-
-  defp text_blocks(_), do: []
-
   # Tries the whole buffer first (fast path for a single-object
   # `--output-format json` result), then falls back to scanning the
   # per-line objects. Container runners emit entrypoint log lines
   # before the CLI output and terminal escape codes after, so a
   # whole-buffer decode often fails even though valid JSON lines are
   # in there.
-  #
-  # Returns `{result_object, all_objects}` so callers can read both the
-  # chosen result event and every decoded event (for `assistant_texts`).
   defp extract_json(buffer) do
     case Jason.decode(String.trim(buffer)) do
-      {:ok, data} -> {data, [data]}
+      {:ok, data} -> {:ok, data}
       {:error, _} -> extract_json_from_lines(buffer)
     end
   end
@@ -200,11 +178,10 @@ defmodule Camelot.Runtime.OutputParser do
     |> Enum.flat_map(&decode_line_to_list/1)
   end
 
-  # Pair the chosen result object with the full object list; `:error`
-  # (no decodable object at all) propagates unchanged.
+  # `:error` when there is no decodable object at all.
   defp pick_object(nil, []), do: :error
-  defp pick_object(nil, objects), do: {List.last(objects), objects}
-  defp pick_object(result, objects), do: {result, objects}
+  defp pick_object(nil, objects), do: {:ok, List.last(objects)}
+  defp pick_object(result, _objects), do: {:ok, result}
 
   # A resumed session — the agent yields to a background sub-agent, then
   # wakes on a task-notification — runs as several `claude` invocations
@@ -267,19 +244,6 @@ defmodule Camelot.Runtime.OutputParser do
     Regex.replace(~r/\e\[[0-9;?]*[a-zA-Z]/, line, "")
   end
 
-  defp maybe_extract_plan(result, denials) when result in [nil, ""] do
-    case denials do
-      [%{"tool_name" => "ExitPlanMode", "tool_input" => input}] ->
-        plan = input["plan"] || ""
-        {plan, []}
-
-      _ ->
-        {result || "", denials}
-    end
-  end
-
-  defp maybe_extract_plan(result, denials), do: {result, denials}
-
   defp parse_denials(nil), do: []
 
   defp parse_denials(denials) when is_list(denials) do
@@ -304,15 +268,11 @@ defmodule Camelot.Runtime.OutputParser do
     end
   end
 
-  # Only the LAST agent message is the run's answer. Unlike Claude
-  # Code — where `assistant_texts` collects every turn because the plan
-  # may sit in one before the final result field — Codex emits its
+  # Only the LAST agent message is the run's answer: Codex emits its
   # progress narration ("I'll trace the config path first…") as its own
-  # `agent_message` items ahead of the answer. Joining those would put
-  # two paragraphs of throat-clearing in front of every plan, and would
-  # push a clarifying question past the 500-character ceiling
-  # `TaskRunner.planning_action/2` uses to recognise one. The full
-  # transcript stays in `session.output_log` either way.
+  # `agent_message` items ahead of it. Under `--output-schema` that
+  # answer is the schema-validated result object. The full transcript
+  # stays in `session.output_log`.
   defp codex_result(events) do
     final = List.last(codex_agent_messages(events)) || ""
 
@@ -324,25 +284,9 @@ defmodule Camelot.Runtime.OutputParser do
       num_turns: codex_num_turns(events),
       usage: codex_usage(events),
       permission_denials: [],
-      structured: codex_structured(final),
-      assistant_texts: codex_assistant_texts(final)
+      structured: result_object(final)
     }
   end
-
-  # Under `--output-schema` the final message is the schema-validated
-  # object itself, so it lands in `structured` and reaches
-  # `TaskRunner.planning_action/2` through the same path Claude Code's
-  # `--json-schema` output does. Without a schema it is prose, which
-  # simply doesn't decode — no need to know which mode the run used.
-  defp codex_structured(final) do
-    case Jason.decode(final) do
-      {:ok, %{} = object} -> object
-      _other -> nil
-    end
-  end
-
-  defp codex_assistant_texts(""), do: []
-  defp codex_assistant_texts(final), do: [final]
 
   # Every message the agent addressed to the user, in stream order.
   # The reasoning, command_execution, and file_change items carry the
@@ -416,8 +360,7 @@ defmodule Camelot.Runtime.OutputParser do
        num_turns: result["num_turns"],
        usage: result["usage"],
        permission_denials: [],
-       structured: structured_output(result),
-       assistant_texts: codex_assistant_texts(response)
+       structured: structured_output(result) || result_object(response)
      }}
   end
 
@@ -471,7 +414,7 @@ defmodule Camelot.Runtime.OutputParser do
   # Every non-blank `content` the assistant produced, in stream order.
   # An assistant event may carry `content` alongside `tool_calls`
   # (interim narration), or only `tool_calls`.
-  defp kimi_assistant_texts(events) do
+  defp kimi_contents(events) do
     events
     |> Enum.flat_map(&kimi_content/1)
     |> Enum.map(&String.trim/1)
@@ -495,18 +438,25 @@ defmodule Camelot.Runtime.OutputParser do
       num_turns: nil,
       usage: nil,
       permission_denials: [],
-      structured: kimi_structured(final),
-      assistant_texts: texts
+      structured: result_object(final)
     }
   end
 
-  # Kimi has no schema flag, so the planning prompt asks for a bare JSON
-  # object. Models still sometimes fence it or lead with a sentence, so
-  # the answer is tried as-is, unfenced, then as its outermost `{…}`;
-  # only an object carrying `decision` counts, anything else is left to
-  # the question-phrase fallback.
-  defp kimi_structured(text) do
-    Enum.find_value([text, unfence(text), outermost_object(text)], &decision_object/1)
+  # The run's result object, read off its final answer. A CLI with no
+  # schema flag (Kimi, a custom `:raw_text` agent) is asked for a bare
+  # JSON object; models still sometimes fence it or lead with a
+  # sentence, so the answer is tried as-is, unfenced, then as its
+  # outermost `{…}`. Only an object carrying `decision` counts —
+  # anything else is no result object at all, never prose to interpret.
+  defp result_object(nil), do: nil
+
+  defp result_object(text) do
+    trimmed = text |> strip_terminal_codes() |> String.trim()
+
+    Enum.find_value(
+      [trimmed, unfence(trimmed), outermost_object(trimmed)],
+      &decision_object/1
+    )
   end
 
   defp unfence(text) do

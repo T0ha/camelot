@@ -405,179 +405,342 @@ defmodule Camelot.Runtime.TaskRunnerTest do
     end
   end
 
-  describe "planning_action/2" do
-    defp planning_state do
+  describe "result_action/3" do
+    defp action_state do
       %TaskRunner{
         task_id: "t",
         config: %AgentConfig{
           parser: :claude_code_json,
           executable: "claude",
-          internal_tools: ["ExitPlanMode", "EnterPlanMode"],
-          question_phrases: ["waiting for", "could you"]
+          internal_tools: ["ExitPlanMode", "EnterPlanMode"]
         }
       }
     end
 
     defp result(overrides) do
-      Map.merge(
-        %{text: "", structured: nil, assistant_texts: [], denials: []},
-        Map.new(overrides)
-      )
+      Map.merge(%{text: "", structured: nil, denials: []}, Map.new(overrides))
     end
 
-    test "structured decision=plan submits the plan text" do
-      structured = %{"decision" => "plan", "plan" => "Step 1\nStep 2"}
-
-      assert {:submit_plan, "Step 1\nStep 2"} =
-               TaskRunner.planning_action(
-                 planning_state(),
-                 result(structured: structured)
-               )
+    defp action(stage, overrides) do
+      TaskRunner.result_action(action_state(), stage, result(overrides))
     end
 
-    test "structured decision=question routes to input with rendered questions" do
+    test "planning plan submits the plan and its plan file" do
       structured = %{
-        "decision" => "question",
-        "questions" => ["Which DB?", "Which env?"]
+        "decision" => "plan",
+        "plan" => "Step 1\nStep 2",
+        "plan_file" => "/home/agent/.claude/plans/p.md"
       }
 
-      assert {:request_input, text} =
-               TaskRunner.planning_action(
-                 planning_state(),
-                 result(structured: structured)
-               )
-
-      assert text == "- Which DB?\n- Which env?"
+      assert {:submit_plan, "Step 1\nStep 2", "/home/agent/.claude/plans/p.md"} =
+               action(:planning, structured: structured)
     end
 
-    test "structured takes precedence over a trailing result sentence" do
-      # Reproduces the original bug: the trailing turn is a throwaway
-      # sentence, but the structured payload carries the real question.
+    test "planning question routes to input with rendered questions" do
+      structured = %{"decision" => "question", "questions" => ["Which DB?", "Which env?"]}
+
+      assert {:request_input, "- Which DB?\n- Which env?"} =
+               action(:planning, structured: structured)
+    end
+
+    test "the object wins over a trailing result sentence" do
       structured = %{"decision" => "question", "questions" => ["Which DB?"]}
 
-      res =
-        result(
-          structured: structured,
-          text: "I'll wait for your decision before finalizing.",
-          assistant_texts: ["...long question...", "I'll wait for your decision."]
-        )
-
       assert {:request_input, "- Which DB?"} =
-               TaskRunner.planning_action(planning_state(), res)
+               action(:planning,
+                 structured: structured,
+                 text: "I'll wait for your decision before finalizing."
+               )
     end
 
-    test "without structured output, a free-text question routes to input" do
-      res =
-        result(
-          text: "Short trailing note.",
-          assistant_texts: [
-            "I need input: could you confirm the database name?",
-            "Short trailing note."
-          ]
-        )
-
-      assert {:request_input, text} =
-               TaskRunner.planning_action(planning_state(), res)
-
-      # Uses the FULL transcript, not just the trailing sentence.
-      assert text =~ "could you confirm the database name"
+    test "prose is never parsed, not even a question or a plan" do
+      for stage <- [:planning, :executing, :pr],
+          text <- ["Could you confirm the database name?", "## Plan\n1. Do it"] do
+        assert {:no_result, ^text} = action(stage, text: text)
+      end
     end
 
-    test "without structured output, plain text becomes the plan" do
-      res = result(assistant_texts: ["Here is the concrete implementation plan."])
+    test "executing pr hands the URL on for verification" do
+      structured = %{"decision" => "pr", "pr_url" => "https://github.com/o/r/pull/4"}
 
-      assert {:submit_plan, "Here is the concrete implementation plan."} =
-               TaskRunner.planning_action(planning_state(), res)
+      assert {:pr, "https://github.com/o/r/pull/4"} =
+               action(:executing, structured: structured)
     end
 
-    test "empty output yields :empty" do
-      assert :empty = TaskRunner.planning_action(planning_state(), result([]))
+    test "executing and pr questions route to input" do
+      structured = %{"decision" => "question", "questions" => ["Squash?"]}
+
+      assert {:request_input, "- Squash?"} = action(:executing, structured: structured)
+      assert {:request_input, "- Squash?"} = action(:pr, structured: structured)
+    end
+
+    test "blocked carries the agent's reason" do
+      structured = %{"decision" => "blocked", "reason" => "No push access to the repo."}
+
+      assert {:blocked, "No push access to the repo."} =
+               action(:executing, structured: structured)
+
+      assert {:blocked, "No push access to the repo."} = action(:pr, structured: structured)
+    end
+
+    test "pr done posts the summary, or a default when it is blank" do
+      assert {:request_input, "Fixed the flaky test."} =
+               action(:pr, structured: %{"decision" => "done", "summary" => "Fixed the flaky test."})
+
+      assert {:request_input, default} = action(:pr, structured: %{"decision" => "done"})
+      assert default =~ "finished"
+    end
+
+    test "a decision from another stage is not a valid object" do
+      assert {:no_result, ""} = action(:planning, structured: %{"decision" => "pr"})
+      assert {:no_result, ""} = action(:pr, structured: %{"decision" => "pr"})
     end
 
     test "a non-internal permission denial routes to input" do
-      res = result(denials: [%{"tool_name" => "Bash", "tool_input" => %{}}])
+      denials = [%{"tool_name" => "Bash", "tool_input" => %{}}]
 
-      assert {:request_input, _} =
-               TaskRunner.planning_action(planning_state(), res)
+      for stage <- [:planning, :executing, :pr] do
+        assert {:request_input, "Agent needs tool permissions"} =
+                 action(stage, denials: denials)
+
+        assert {:request_input, "Need Bash"} = action(stage, denials: denials, text: "Need Bash")
+      end
+    end
+
+    test "internal-tool denials are ignored" do
+      denials = [%{"tool_name" => "ExitPlanMode", "tool_input" => %{"plan" => "P"}}]
+
+      assert {:no_result, ""} = action(:planning, denials: denials)
     end
   end
 
-  describe "plan_file_reference/1" do
-    test "extracts an absolute plan file path from prose" do
-      plan =
-        "See /home/agent/.claude/plans/task-decomission-vectorized.md — " <>
-          "full plan written there.\n\nSummary: deep rewrite."
+  describe "pr_outcome/2" do
+    setup ctx do
+      project = Ash.get!(Project, ctx.task.project_id)
 
-      assert TaskRunner.plan_file_reference(plan) ==
-               "/home/agent/.claude/plans/task-decomission-vectorized.md"
+      {:ok, project} =
+        Ash.update(project, %{github_owner: "T0ha", github_repo: "content_vault"})
+
+      %{task: %{ctx.task | project: project}}
     end
 
-    test "extracts a tilde-rooted plan file path" do
-      plan = "Full plan: ~/.claude/plans/my-plan.md"
-
-      assert TaskRunner.plan_file_reference(plan) ==
-               "~/.claude/plans/my-plan.md"
+    test "accepts a PR in the project's own repository", ctx do
+      url = "https://github.com/T0ha/content_vault/pull/66"
+      assert {:pr, ^url, 66} = TaskRunner.pr_outcome(ctx.task, url)
     end
 
-    test "returns the first reference when several are present" do
-      plan =
-        "~/.claude/plans/first.md and also " <>
-          "/home/agent/.claude/plans/second.md"
-
-      assert TaskRunner.plan_file_reference(plan) ==
-               "~/.claude/plans/first.md"
+    test "matches owner and repo case-insensitively", ctx do
+      url = "https://github.com/t0ha/Content_Vault/pull/66"
+      assert {:pr, ^url, 66} = TaskRunner.pr_outcome(ctx.task, url)
     end
 
-    test "nil when the plan has no plan-file reference" do
-      assert TaskRunner.plan_file_reference("Step 1\nStep 2") == nil
+    test "a PR in another repository falls back to the branch lookup", ctx do
+      stub_open_prs([pr_payload("T0ha", "content_vault", 66)])
+
+      assert {:pr, "https://github.com/T0ha/content_vault/pull/66", 66} =
+               TaskRunner.pr_outcome(ctx.task, "https://github.com/T0ha/camelot/pull/237")
+
+      assert_received {:pr_lookup, "/repos/T0ha/content_vault/pulls", query}
+      assert query =~ "head=T0ha%3Acamelot%2Ftask-#{ctx.task.id}" or
+               query =~ "head=T0ha:camelot/task-#{ctx.task.id}"
     end
 
-    test "nil for paths outside .claude/plans or non-markdown files" do
-      assert TaskRunner.plan_file_reference("/home/agent/notes/plan.md") == nil
-      assert TaskRunner.plan_file_reference("~/.claude/plans/foo.txt") == nil
-      assert TaskRunner.plan_file_reference(nil) == nil
-    end
-  end
+    test ":no_pr when the URL is foreign and the branch has no open PR", ctx do
+      stub_open_prs([])
 
-  describe "execution_pr_outcome/3" do
-    defp exec_state do
-      %TaskRunner{
-        task_id: "t",
-        config: %AgentConfig{
-          parser: :claude_code_json,
-          executable: "claude",
-          pr_url_pattern: "https://github\\.com/[^\\s]+/pull/(\\d+)"
-        }
-      }
-    end
-
-    test "extracts a PR URL from the final output", ctx do
-      text = "All done. Opened https://github.com/T0ha/camelot/pull/42 for review."
-
-      assert {:pr, "https://github.com/T0ha/camelot/pull/42", 42} =
-               TaskRunner.execution_pr_outcome(exec_state(), ctx.task, text)
-    end
-
-    test "returns :no_pr when no URL and the project has no GitHub repo", ctx do
-      # setup project is created without github_owner/repo, so the
-      # GitHub fallback short-circuits without a network call.
       assert :no_pr =
-               TaskRunner.execution_pr_outcome(
-                 exec_state(),
-                 ctx.task,
-                 "Finished, but I did not open a PR."
+               TaskRunner.pr_outcome(ctx.task, "https://github.com/T0ha/camelot/pull/237")
+    end
+
+    test "a missing URL goes straight to the branch lookup", ctx do
+      stub_open_prs([pr_payload("T0ha", "content_vault", 66)])
+
+      assert {:pr, _url, 66} = TaskRunner.pr_outcome(ctx.task, nil)
+    end
+
+    test ":no_pr when the project has no GitHub repository", %{task: task} do
+      project = %{task.project | github_owner: nil, github_repo: nil}
+
+      assert :no_pr =
+               TaskRunner.pr_outcome(
+                 %{task | project: project},
+                 "https://github.com/T0ha/content_vault/pull/66"
                )
     end
+  end
+
+  describe "handle_info({:runner_exit, ...}) result routing" do
+    setup ctx do
+      project = Ash.get!(Project, ctx.task.project_id)
+
+      {:ok, _project} =
+        Ash.update(project, %{github_owner: "T0ha", github_repo: "content_vault"})
+
+      :ok
+    end
+
+    # The final message of task 6c093a57 ("Weekly plan", project
+    # Content → T0ha/content_vault). It names camelot#237 under "Things
+    # to know" before its own PR on the last line; scraping the first
+    # PR URL recorded camelot#237 against the wrong repository.
+    @weekly_plan_final_message """
+    Weekly plan for W50 is drafted in `plans/2026-W50.md`.
+
+    ## Things to know
+    - Monday's post builds on the agy runner fix that shipped in
+      https://github.com/T0ha/camelot/pull/237, so it should go out
+      after that release is tagged.
+    - Wednesday is covered, per the weekday-only rule.
+
+    https://github.com/T0ha/content_vault/pull/66
+    """
+
+    test "task 6c093a57's prose output never records camelot#237", ctx do
+      stub_open_prs([pr_payload("T0ha", "content_vault", 66)])
+      task = put_in_stage(ctx.task, :executing)
+
+      run_to_exit(task, ctx.user, claude_buffer(@weekly_plan_final_message))
+
+      reloaded = Ash.get!(Task, task.id)
+      assert reloaded.stage == :pr
+      assert reloaded.pr_number == 66
+      assert reloaded.pr_url == "https://github.com/T0ha/content_vault/pull/66"
+    end
+
+    test "a pr_url in another repository is replaced by the branch lookup", ctx do
+      stub_open_prs([pr_payload("T0ha", "content_vault", 66)])
+      task = put_in_stage(ctx.task, :executing)
+
+      object = %{
+        "decision" => "pr",
+        "pr_url" => "https://github.com/T0ha/camelot/pull/237",
+        "summary" => @weekly_plan_final_message
+      }
+
+      run_to_exit(task, ctx.user, claude_buffer("", object))
+
+      reloaded = Ash.get!(Task, task.id)
+      assert reloaded.pr_number == 66
+      refute reloaded.pr_url =~ "camelot/pull/237"
+    end
+
+    test "a pr_url in the project's repository is recorded", ctx do
+      task = put_in_stage(ctx.task, :executing)
+      url = "https://github.com/T0ha/content_vault/pull/70"
+
+      run_to_exit(task, ctx.user, claude_buffer("", %{"decision" => "pr", "pr_url" => url}))
+
+      reloaded = Ash.get!(Task, task.id)
+      assert reloaded.stage == :pr
+      assert reloaded.pr_url == url
+      assert reloaded.pr_number == 70
+    end
+
+    test "a foreign pr_url with no branch PR asks for input", ctx do
+      stub_open_prs([])
+      task = put_in_stage(ctx.task, :executing)
+
+      object = %{"decision" => "pr", "pr_url" => "https://github.com/T0ha/camelot/pull/237"}
+      run_to_exit(task, ctx.user, claude_buffer("", object))
+
+      reloaded = Ash.get!(Task, task.id, load: [:messages])
+      assert reloaded.stage == :executing
+      assert reloaded.state == :waiting_for_input
+      assert is_nil(reloaded.pr_url)
+      assert [%{content: content}] = reloaded.messages
+      assert content =~ "no pull request was opened"
+    end
+
+    test "no valid object and no branch PR asks for input, showing the text", ctx do
+      stub_open_prs([])
+      task = put_in_stage(ctx.task, :executing)
+
+      run_to_exit(task, ctx.user, claude_buffer("All done, see above."))
+
+      reloaded = Ash.get!(Task, task.id, load: [:messages])
+      assert reloaded.state == :waiting_for_input
+      assert [%{content: content}] = reloaded.messages
+      assert content =~ "Agent finished without a valid result object."
+      assert content =~ "All done, see above."
+    end
+
+    test "blocked asks for input with the agent's reason", ctx do
+      task = put_in_stage(ctx.task, :executing)
+
+      object = %{"decision" => "blocked", "reason" => "The deploy key is read-only."}
+      run_to_exit(task, ctx.user, claude_buffer("", object))
+
+      reloaded = Ash.get!(Task, task.id, load: [:messages])
+      assert reloaded.state == :waiting_for_input
+      assert [%{content: "The deploy key is read-only."}] = reloaded.messages
+    end
+
+    test "planning with no valid object asks for input instead of guessing", ctx do
+      task = put_in_stage(ctx.task, :planning)
+
+      run_to_exit(task, ctx.user, claude_buffer("## Plan\n1. Do it"))
+
+      reloaded = Ash.get!(Task, task.id, load: [:messages])
+      assert reloaded.stage == :planning
+      assert reloaded.state == :waiting_for_input
+      assert is_nil(reloaded.plan)
+      assert [%{content: content}] = reloaded.messages
+      assert content =~ "Agent finished without a valid result object."
+    end
+
+    test "pr done posts the summary", ctx do
+      task = put_in_stage(ctx.task, :pr)
+
+      object = %{"decision" => "done", "summary" => "Pushed the CI fix."}
+      run_to_exit(task, ctx.user, claude_buffer("", object))
+
+      reloaded = Ash.get!(Task, task.id, load: [:messages])
+      assert reloaded.stage == :pr
+      assert reloaded.state == :waiting_for_input
+      assert [%{content: "Pushed the CI fix."}] = reloaded.messages
+    end
+
+    defp put_in_stage(task, stage) do
+      Ash.Seed.update!(task, %{stage: stage, state: :in_progress})
+    end
+
+    defp run_to_exit(task, user, buffer) do
+      {:ok, session} =
+        Ash.create(Session, %{agent_id: task.agent_id, task_id: task.id, user_id: user.id})
+
+      runner = self()
+
+      state = %TaskRunner{
+        task_id: task.id,
+        current_session_id: session.id,
+        runner: runner,
+        user_id: user.id,
+        config: %AgentConfig{parser: :claude_code_json, executable: "claude"},
+        output_buffer: buffer
+      }
+
+      assert {:noreply, _state} = TaskRunner.handle_info({:runner_exit, runner, 0}, state)
+    end
+
+    defp claude_buffer(text, object \\ nil) do
+      %{"type" => "result", "is_error" => false, "result" => text}
+      |> maybe_put_object(object)
+      |> Jason.encode!()
+    end
+
+    defp maybe_put_object(event, nil), do: event
+    defp maybe_put_object(event, object), do: Map.put(event, "structured_output", object)
   end
 
   describe "empty_result?/1" do
     defp parsed(overrides) do
-      base = %{result_text: "", structured: nil, assistant_texts: [], permission_denials: []}
+      base = %{result_text: "", structured: nil, permission_denials: []}
       {:ok, Map.merge(base, Map.new(overrides))}
     end
 
-    test "true when there is no result, structured, denials, or assistant text" do
+    test "true when there is no result, structured object, or denial" do
       assert TaskRunner.empty_result?(parsed([]))
+      assert TaskRunner.empty_result?(parsed(result_text: "  \n"))
     end
 
     test "false when there is result text" do
@@ -592,17 +755,31 @@ defmodule Camelot.Runtime.TaskRunnerTest do
       refute TaskRunner.empty_result?(parsed(permission_denials: [%{"tool_name" => "Bash"}]))
     end
 
-    test "false when an assistant turn has content" do
-      refute TaskRunner.empty_result?(parsed(assistant_texts: ["I did the thing"]))
-    end
-
-    test "true when assistant turns are all blank" do
-      assert TaskRunner.empty_result?(parsed(assistant_texts: ["", "  "]))
-    end
-
     test "false for a runner-death/error parse" do
       refute TaskRunner.empty_result?({:error, "runner died"})
     end
+  end
+
+  # `Camelot.Github.Client` calls `Req.request/1`, so the only seam is
+  # Req's own global default options — safe because this case is
+  # `async: false`.
+  defp stub_open_prs(prs) do
+    previous = Application.get_env(:req, :default_options, [])
+    Req.default_options(plug: {Req.Test, __MODULE__}, retry: false)
+    on_exit(fn -> Application.put_env(:req, :default_options, previous) end)
+    test_pid = self()
+
+    Req.Test.stub(__MODULE__, fn conn ->
+      send(test_pid, {:pr_lookup, conn.request_path, conn.query_string})
+      Req.Test.json(conn, prs)
+    end)
+  end
+
+  defp pr_payload(owner, repo, number) do
+    %{
+      "html_url" => "https://github.com/#{owner}/#{repo}/pull/#{number}",
+      "number" => number
+    }
   end
 
   describe "finish_session/4" do
@@ -646,8 +823,7 @@ defmodule Camelot.Runtime.TaskRunnerTest do
            num_turns: 7,
            usage: %{"input_tokens" => 200, "output_tokens" => 80},
            permission_denials: [],
-           structured: nil,
-           assistant_texts: ["done"]
+           structured: nil
          }}
 
       assert :ok = TaskRunner.finish_session(state, 0, parsed, [])
