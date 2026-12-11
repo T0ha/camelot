@@ -52,6 +52,10 @@ defmodule CamelotWeb.DocsHTML do
           </article>
         </main>
       </div>
+
+      <footer class="border-t border-base-300 bg-base-200 px-4 py-4 text-center text-sm">
+        <a href="https://camelotai.tech/" class="link">Camelot AI</a>
+      </footer>
     </div>
     """
   end

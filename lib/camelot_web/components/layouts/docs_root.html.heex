@@ -5,15 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={meta_description(assigns)} />
     <link rel="canonical" href={canonical_url(assigns)} />
-    <meta property="og:title" content={assigns[:page_title] || "🏰 Camelot AI Docs"} />
+    <meta property="og:title" content={page_title(assigns)} />
     <meta property="og:description" content={meta_description(assigns)} />
     <meta property="og:url" content={canonical_url(assigns)} />
     <meta property="og:type" content={og_type(assigns)} />
     <meta property="og:site_name" content="Camelot AI Docs" />
     <meta name="twitter:card" content="summary" />
-    <title>
-      {[assigns[:page_title], "🏰 Camelot AI Docs"] |> Enum.reject(&is_nil/1) |> Enum.join(" · ")}
-    </title>
+    {raw(json_ld_scripts(assigns))}
+    <title>{page_title(assigns)}</title>
     <link rel="icon" type="image/svg+xml" href={~p"/favicon.svg"} />
     <link rel="icon" type="image/x-icon" sizes="any" href={~p"/favicon.ico"} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />

@@ -22,7 +22,6 @@ defmodule CamelotWeb.DocsController do
     conn
     |> assign(:tree, Docs.tree())
     |> assign(:current, nil)
-    |> assign(:page_title, "Documentation")
     |> assign(:page_description, @index_description)
     |> render(:index)
   end
