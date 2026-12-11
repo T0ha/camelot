@@ -70,10 +70,11 @@ How a run is shaped:
   Kimi's `--plan` can't be combined with `-p`, so this is the read-only
   posture. **Trade-off:** the planner has no `Bash`, so it can't run
   `git log` or the tests while planning (Codex's read-only sandbox can);
-- Kimi has no schema flag, so the planning system prompt asks for a bare
-  JSON `{"decision", "plan", "questions"}` object as the final message.
-  Camelot also accepts it inside a code fence or after a sentence, and
-  falls back to question-phrase detection otherwise.
+- Kimi has no schema flag, so every stage's system prompt spells out its
+  result object and asks for it, bare, as the final message — see
+  [Agent output contract](../agent-output-contract.md). Camelot also
+  accepts it inside a code fence or after a sentence; anything else is
+  "no valid result object", never parsed as prose.
 
 ## 4. Models
 

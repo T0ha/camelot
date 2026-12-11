@@ -1078,8 +1078,7 @@ defmodule Camelot.Runtime.TaskRunner do
     %{text: "", structured: nil, denials: []}
   end
 
-  defp handle_task_result(state, %{stage: stage} = task, result, task_id)
-       when stage in [:planning, :executing, :pr] do
+  defp handle_task_result(state, %{stage: stage} = task, result, task_id) when stage in [:planning, :executing, :pr] do
     state
     |> result_action(stage, result)
     |> apply_action(state, task, task_id)

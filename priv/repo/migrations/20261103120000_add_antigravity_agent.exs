@@ -26,7 +26,7 @@ defmodule Camelot.Repo.Migrations.AddAntigravityAgent do
   @slug "antigravity"
 
   # Frozen: the column was dropped by
-  # `20261211090100_drop_agent_prose_parsing_columns.exs`, and with it
+  # `20261211133058_drop_agent_prose_parsing_columns.exs`, and with it
   # the `AntigravityDefaults.question_phrases/0` this used to read.
   @question_phrases [
     "could you",

@@ -188,7 +188,8 @@ defmodule Camelot.Agents.CodexDefaults do
   def pr_system_prompt, do: @pr_system_prompt_head <> result_instructions(:pr)
 
   defp result_instructions(stage) do
-    "Your final message is validated against a JSON Schema. " <> OutputContract.decision_guide(stage) <> " Set the fields you are not using to null."
+    "Your final message is validated against a JSON Schema. " <>
+      OutputContract.decision_guide(stage) <> " Set the fields you are not using to null."
   end
 
   @doc "Slug of the `PromptTemplate` row holding the pr-review system prompt."

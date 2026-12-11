@@ -541,6 +541,7 @@ defmodule Camelot.Runtime.TaskRunnerTest do
                TaskRunner.pr_outcome(ctx.task, "https://github.com/T0ha/camelot/pull/237")
 
       assert_received {:pr_lookup, "/repos/T0ha/content_vault/pulls", query}
+
       assert query =~ "head=T0ha%3Acamelot%2Ftask-#{ctx.task.id}" or
                query =~ "head=T0ha:camelot/task-#{ctx.task.id}"
     end
