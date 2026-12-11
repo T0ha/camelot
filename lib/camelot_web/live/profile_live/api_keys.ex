@@ -15,6 +15,7 @@ defmodule CamelotWeb.ProfileLive.ApiKeys do
   use CamelotWeb, :live_view
 
   alias Camelot.Accounts.Credential
+  alias Camelot.Accounts.UserCredentials
   alias Camelot.Runtime.SecretSync
   alias Phoenix.LiveView.Socket
 
@@ -35,10 +36,11 @@ defmodule CamelotWeb.ProfileLive.ApiKeys do
     user_id = socket.assigns.current_user.id
 
     with {:ok, kind} <- fetch_kind(socket.assigns.kinds, kind),
-         {:ok, _credential} <- upsert_key(user_id, kind, value) do
+         {:ok, _credential} <- UserCredentials.upsert_key(user_id, kind, value) do
       SecretSync.reconcile(user_id, kind)
-      # A Claude key is one of the setup guide's four steps, and this
-      # is the only place it gets added. Without the nudge the strip
+      # An agent key completes one of the setup guide's steps, and this
+      # screen is one of the two places it gets added (the guide's own
+      # form is the other). Without the nudge the strip
       # keeps showing it outstanding until the next navigation, and
       # `onboarding_step_completed` never sees the transition at all.
       send(self(), {:onboarding, :refresh})
@@ -61,7 +63,7 @@ defmodule CamelotWeb.ProfileLive.ApiKeys do
         # A legacy user may hold several keys of one kind; the row shows
         # the newest, so remove them all or a hidden one stays mounted.
         user_id
-        |> keys_of_kind(kind)
+        |> UserCredentials.of_kind(kind)
         |> Enum.each(&Ash.destroy!/1)
 
         SecretSync.reconcile(user_id, kind)
@@ -90,28 +92,6 @@ defmodule CamelotWeb.ProfileLive.ApiKeys do
     end
   end
 
-  defp upsert_key(user_id, kind, value) do
-    case keys_of_kind(user_id, kind) do
-      [] ->
-        Ash.create(Credential, %{
-          user_id: user_id,
-          kind: kind,
-          name: nil,
-          value: value
-        })
-
-      [newest | _] ->
-        Ash.update(newest, %{value: value}, action: :update)
-    end
-  end
-
-  defp keys_of_kind(user_id, kind) do
-    Credential
-    |> Ash.Query.filter(user_id == ^user_id and kind == ^kind)
-    |> Ash.Query.sort(inserted_at: :desc)
-    |> Ash.read!()
-  end
-
   defp load_rows(socket) do
     user_id = socket.assigns.current_user.id
     kinds = socket.assigns.kinds
@@ -133,6 +113,7 @@ defmodule CamelotWeb.ProfileLive.ApiKeys do
 
   defp kind_label(:claude_api_key), do: "Claude API key — Claude Code"
   defp kind_label(:openai_api_key), do: "OpenAI API key — Codex"
+  defp kind_label(:gemini_api_key), do: "Gemini API key — Antigravity"
   defp kind_label(:kimi_api_key), do: "Kimi API key — Kimi Code"
   defp kind_label(:generic), do: "Generic"
   defp kind_label(kind), do: Atom.to_string(kind)

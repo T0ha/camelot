@@ -11,6 +11,7 @@ release image — they ship separately and are referenced by name from
 base/                    debian + asdf + nodejs (default) + git + gh + tini + entrypoint.sh
  ├─ claude/              + claude-code CLI
  ├─ codex/               + codex CLI
+ ├─ agy/                 + Google Antigravity CLI (agy)
  ├─ kimi/                + kimi-code CLI (on its own node, see below)
  ├─ elixir/              FROM claude — adds elixir+erlang asdf plugins
  ├─ python/              FROM claude — adds python + uv
@@ -85,3 +86,19 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 CI publishing happens via `.github/workflows/runner-images.yml`,
 which pushes `ghcr.io/t0ha/camelot-runner-<stack>:<tag>` for both
 architectures as a manifest list.
+
+### Adding an image
+
+Add a `runner-images/<stack>/Dockerfile`; nothing else needs editing.
+The workflow's `discover` job and `Camelot.RunnerImages` (the image
+picker's suggestions) both find it by the parent image it takes as a
+build arg:
+
+| Dockerfile declares | Built | Example |
+|---|---|---|
+| `ARG BASE_IMAGE` | after `base`, on base | `agy/`, `claude/` |
+| `ARG CLAUDE_IMAGE` | after the agent-CLI images, on claude | `elixir/` |
+
+A Dockerfile with neither (or both) would not be built, and
+`test/camelot/runner_images_test.exs` fails CI for it. That test also
+fails when a built-in agent's `runner_image` has no directory here.

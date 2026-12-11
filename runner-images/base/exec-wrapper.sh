@@ -44,6 +44,19 @@ if [ -n "${OPENAI_API_KEY:-}" ] && command -v codex >/dev/null 2>&1; then
     || echo "[exec-wrapper] codex login failed; Codex runs will 401" >&2
 fi
 
+if [ -n "${GEMINI_API_KEY:-}" ] && command -v agy >/dev/null 2>&1; then
+  agy_settings_dir="$HOME/.gemini/antigravity-cli"
+  agy_settings="$agy_settings_dir/settings.json"
+  mkdir -p "$agy_settings_dir"
+  if [ -f "$agy_settings" ]; then
+    agy_tmp="$(jq '. + {"modelProvider": "gemini"}' "$agy_settings" 2>/dev/null \
+      || printf '{"modelProvider":"gemini"}\n')"
+    printf '%s\n' "$agy_tmp" > "$agy_settings"
+  else
+    printf '{"modelProvider":"gemini"}\n' > "$agy_settings"
+  fi
+fi
+
 # A CLI that takes its structured-output schema as a file (Codex's
 # `--output-schema`) is handed the path in its argv, built by the BEAM
 # before it knew which backend would run it. Materialise the schema at
