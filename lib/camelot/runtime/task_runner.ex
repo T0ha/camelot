@@ -1196,11 +1196,12 @@ defmodule Camelot.Runtime.TaskRunner do
   @doc """
   Decides which PR an executing run produced, from its `pr_url`.
 
-  `task` must have its `project` loaded. The URL is accepted only when
-  its owner and repo are the project's `github_owner`/`github_repo`;
-  a missing URL, or one pointing at another repository, falls back to
-  an open PR on the task's own `camelot/task-<id>` branch. Returns
-  `:no_pr` when neither yields one.
+  `task` must have its `project` and `creator.github_installations`
+  loaded (the lookup authenticates as the creator's installation). The
+  URL is accepted only when its owner and repo are the project's
+  `github_owner`/`github_repo`; a missing URL, or one pointing at
+  another repository, falls back to an open PR on the task's own
+  `camelot/task-<id>` branch. Returns `:no_pr` when neither yields one.
   """
   @spec pr_outcome(Task.t(), String.t() | nil) ::
           {:pr, String.t(), pos_integer()} | :no_pr

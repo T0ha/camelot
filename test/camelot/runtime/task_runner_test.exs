@@ -518,10 +518,13 @@ defmodule Camelot.Runtime.TaskRunnerTest do
     setup ctx do
       project = Ash.get!(Project, ctx.task.project_id)
 
-      {:ok, project} =
+      {:ok, _project} =
         Ash.update(project, %{github_owner: "T0ha", github_repo: "content_vault"})
 
-      %{task: %{ctx.task | project: project}}
+      task =
+        Ash.load!(ctx.task, [:project, creator: [:github_installations]], authorize?: false)
+
+      %{task: task}
     end
 
     test "accepts a PR in the project's own repository", ctx do
