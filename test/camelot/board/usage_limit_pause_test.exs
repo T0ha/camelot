@@ -62,6 +62,31 @@ defmodule Camelot.Board.UsageLimitPauseTest do
       assert credential.usage_limit_window == "5h"
     end
 
+    test "leaves a queued sibling whose start_at is after the reset alone", ctx do
+      credential!(ctx.user, :claude_api_key)
+      reset_at = DateTime.add(DateTime.utc_now(), 3600, :second)
+      task = create_task(ctx)
+      sibling = create_task(ctx, %{start_at: DateTime.add(reset_at, 86_400, :second)})
+
+      assert :ok = UsageLimitPause.pause(task.id, :claude_api_key, info(reset_at))
+
+      assert Ash.get!(Task, task.id).state == :paused
+      sibling = Ash.get!(Task, sibling.id)
+      assert sibling.state == :queued
+      assert sibling.paused_until == nil
+    end
+
+    test "pauses a queued sibling whose start_at is before the reset", ctx do
+      credential!(ctx.user, :claude_api_key)
+      reset_at = DateTime.add(DateTime.utc_now(), 3600, :second)
+      task = create_task(ctx)
+      sibling = create_task(ctx, %{start_at: DateTime.add(DateTime.utc_now(), 60, :second)})
+
+      assert :ok = UsageLimitPause.pause(task.id, :claude_api_key, info(reset_at))
+
+      assert Ash.get!(Task, sibling.id).state == :paused
+    end
+
     test "an estimated quota-window reset defers to the known reset date", ctx do
       credential!(ctx.user, :kimi_api_key)
       task = create_task(ctx, %{agent_id: agent!("kimi").id})
