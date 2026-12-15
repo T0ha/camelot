@@ -7,6 +7,10 @@
 ---
 # Setting up Kimi Code
 
+Kimi Code setup in Camelot AI takes one API key: paste it on the API
+keys page, let Camelot detect its endpoint, then pick Kimi Code in the
+CLI Agent dropdown on a task.
+
 Kimi Code (`@moonshot-ai/kimi-code`) is the third Agent CLI on 🏰 Camelot
 AI, alongside [Claude Code](claude-code.md) and [Codex](codex.md). Like
 Codex it's newer than the Claude Code integration — **Claude Code is the
@@ -110,7 +114,9 @@ can't answer, the dropdown falls back to the pinned list:
 ## Usage limits
 
 Kimi's stream carries no usage, cost or rate-limit events, so Kimi runs
-record no usage snapshots. Usage limits are still detected from the
+record no usage snapshots; instead you
+[enter usage by hand](../guides/usage-scheduling.md) on the Usage limits
+profile screen. Usage limits are still detected from the
 CLI's error line: `provider.rate_limit` (the CLI has already retried
 it) or a quota-exhausted message pauses the task and the credential
 like the other agents. `provider.auth_error` is a bad key, not a limit,

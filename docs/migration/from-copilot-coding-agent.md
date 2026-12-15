@@ -7,6 +7,11 @@
 ---
 # Migrate from the GitHub Copilot coding agent
 
+Camelot AI is an open-source GitHub Copilot coding agent alternative: a
+board that runs Claude Code, Kimi Code or Codex on your GitHub issues,
+each in its own container, and waits for you to approve the plan before
+any code is written.
+
 ## Who this is for
 
 Your team already uses the GitHub Copilot coding agent's "assign an
@@ -39,7 +44,9 @@ Kimi Code) running on **your own API credentials**.
 - **GitHub issues as the board.** Label an issue `camelot` to import
   it as a task; the plan, the approval and the merge summary all
   round-trip through the issue, which Camelot AI closes when the PR
-  merges.
+  merges. See the
+  [GitHub issues workflow](../guides/github-issues-workflow.md) for
+  the labels and commands.
 - **Your choice of agent**: [Claude Code](../agents/claude-code.md),
   [Codex](../agents/codex.md) or [Kimi Code](../agents/kimi-code.md),
   on credentials you own, so usage bills against your own provider
@@ -84,3 +91,5 @@ reviews.
 
 - [GitHub Copilot on GitHub.com and GitHub Mobile](https://docs.github.com/en/copilot/concepts/agents/coding-agent)
 - [Starting GitHub Copilot sessions](https://docs.github.com/en/copilot/how-tos/agents/copilot-coding-agent/using-copilot-to-work-on-an-issue)
+
+Try it: [sign in with GitHub](https://camelotai.tech/?utm_source=docs&utm_medium=referral&utm_campaign=open-doors).
