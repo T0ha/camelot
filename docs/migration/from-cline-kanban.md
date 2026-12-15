@@ -7,13 +7,20 @@
 ---
 # Migrate from Cline Kanban
 
+Camelot AI is an open-source Cline Kanban alternative: a board that runs
+Claude Code, Kimi Code or Codex on your GitHub issues, each in its own
+container, and waits for you to approve the plan before any code is
+written.
+
 ## Who this is for
 
 You used Cline Kanban, Cline's CLI-agnostic, local, single-user
 kanban board for driving coding agents (see the
 [Cline Kanban announcement](https://cline.bot/blog/kanban)), and now
 need a board that is **shared with your team** and backed by your
-GitHub repository instead of living on one machine.
+GitHub repository instead of living on one machine. See
+[how Camelot AI compares with Vibe Kanban, Pi, Oh My Pi and
+OpenRig](../compare/coding-agent-tools.md).
 
 ## What carries over and what does not
 
@@ -30,7 +37,9 @@ GitHub repository instead of living on one machine.
   becomes a task; the agent's plan is posted as an issue comment, you
   approve it with a `/approve` comment or a 👍 reaction, and Camelot AI
   posts a summary and closes the issue when the pull request merges.
-  Teammates follow along where they already work.
+  Teammates follow along where they already work; see the
+  [GitHub issues workflow](../guides/github-issues-workflow.md) for
+  the labels and commands.
 - **Projects with multiple collaborators.** Invite teammates by email
   from the project page and share the board with them.
 - **One container per task**: every run is isolated in its own
@@ -76,3 +85,5 @@ setup plus recreating your open items:
 ## Sources
 
 - [Cline Kanban announcement](https://cline.bot/blog/kanban)
+
+Try it: [sign in with GitHub](https://camelotai.tech/?utm_source=docs&utm_medium=referral&utm_campaign=open-doors).

@@ -70,6 +70,14 @@ defmodule CamelotWeb.DocsControllerTest do
       assert body =~ "<h1>"
     end
 
+    test "renders the coding agent tools comparison page", %{conn: conn} do
+      conn = get(conn, "/compare/coding-agent-tools")
+      body = html_response(conn, 200)
+
+      assert body =~ "Camelot AI vs Vibe Kanban, Pi, Oh My Pi and OpenRig"
+      assert body =~ "<h1>"
+    end
+
     test "uses the page description, canonical link and Open Graph tags",
          %{conn: conn} do
       conn = get(conn, "/migration/from-vibe-kanban")
@@ -81,7 +89,10 @@ defmodule CamelotWeb.DocsControllerTest do
 
       assert body =~ ~s(<meta name="description" content="#{page.description}")
       assert body =~ ~s(<link rel="canonical" href="#{page_url}")
-      assert body =~ ~s(<meta property="og:title" content="#{page.title}")
+
+      assert body =~
+               ~s(<meta property="og:title" content="#{page.title} · Camelot AI Docs")
+
       assert body =~ ~s(<meta property="og:description" content="#{page.description}")
       assert body =~ ~s(<meta property="og:url" content="#{page_url}")
       assert body =~ ~s(<meta property="og:type" content="article")
@@ -105,7 +116,82 @@ defmodule CamelotWeb.DocsControllerTest do
     end
   end
 
+  describe "SEO and JSON-LD" do
+    test "a migration guide has a clean title without emoji", %{conn: conn} do
+      conn = get(conn, "/migration/from-vibe-kanban")
+      body = html_response(conn, 200)
+
+      assert body =~
+               ~s(<title>Migrate from Vibe Kanban · Camelot AI Docs</title>)
+
+      refute body =~ ~s(<title>🏰)
+      refute body =~ ~s(og:title" content="🏰)
+    end
+
+    test "the index title is Camelot AI Docs", %{conn: conn} do
+      conn = get(conn, "/")
+      body = html_response(conn, 200)
+
+      assert body =~ ~s(<title>Camelot AI Docs</title>)
+    end
+
+    test "a migration guide contains a TechArticle JSON-LD block", %{conn: conn} do
+      conn = get(conn, "/migration/from-vibe-kanban")
+      body = html_response(conn, 200)
+
+      assert body =~ ~s("@type":"TechArticle")
+      assert body =~ ~s("headline")
+      assert body =~ ~s("description")
+      assert body =~ ~s("url")
+    end
+
+    test "the TechArticle JSON-LD encodes the page title and URL", %{conn: conn} do
+      conn = get(conn, "/migration/from-vibe-kanban")
+      body = html_response(conn, 200)
+
+      page = Camelot.Docs.get_page!("migration/from-vibe-kanban")
+      page_url = CamelotWeb.Layouts.docs_url() <> "/" <> page.slug
+
+      assert body =~ ~s("headline":"#{page.title}")
+      assert body =~ ~s("url":"#{page_url}")
+    end
+
+    test "a migration guide contains a BreadcrumbList JSON-LD block",
+         %{conn: conn} do
+      conn = get(conn, "/migration/from-vibe-kanban")
+      body = html_response(conn, 200)
+
+      assert body =~ ~s("BreadcrumbList")
+    end
+
+    test "the index contains a WebSite JSON-LD block", %{conn: conn} do
+      conn = get(conn, "/")
+      body = html_response(conn, 200)
+
+      assert body =~ ~s("WebSite")
+    end
+
+    test "every docs page links to the Camelot AI landing", %{conn: conn} do
+      for path <- ["/", "/migration/from-vibe-kanban"] do
+        body = conn |> get(path) |> html_response(200)
+
+        assert body =~ ~s(href="https://camelotai.tech/")
+      end
+    end
+  end
+
   describe "GET /sitemap.xml" do
+    test "lists the comparison page", %{conn: conn} do
+      conn = get(conn, "/sitemap.xml")
+
+      assert response(conn, 200)
+
+      docs_url = CamelotWeb.Layouts.docs_url()
+
+      assert conn.resp_body =~
+               "<loc>#{docs_url}/compare/coding-agent-tools</loc>"
+    end
+
     test "lists the index and every published page as XML", %{conn: conn} do
       conn = get(conn, "/sitemap.xml")
 
@@ -127,6 +213,18 @@ defmodule CamelotWeb.DocsControllerTest do
   end
 
   describe "GET /llms.txt" do
+    test "lists the comparison page", %{conn: conn} do
+      conn = get(conn, "/llms.txt")
+
+      assert response(conn, 200)
+
+      docs_url = CamelotWeb.Layouts.docs_url()
+
+      assert conn.resp_body =~
+               "[Camelot AI vs Vibe Kanban, Pi, Oh My Pi and OpenRig]" <>
+                 "(#{docs_url}/compare/coding-agent-tools)"
+    end
+
     test "returns a plain-text llms.txt with page links", %{conn: conn} do
       conn = get(conn, "/llms.txt")
 
