@@ -70,6 +70,14 @@ defmodule CamelotWeb.DocsControllerTest do
       assert body =~ "<h1>"
     end
 
+    test "renders the coding agent tools comparison page", %{conn: conn} do
+      conn = get(conn, "/compare/coding-agent-tools")
+      body = html_response(conn, 200)
+
+      assert body =~ "Camelot AI vs Vibe Kanban, Pi, Oh My Pi and OpenRig"
+      assert body =~ "<h1>"
+    end
+
     test "uses the page description, canonical link and Open Graph tags",
          %{conn: conn} do
       conn = get(conn, "/migration/from-vibe-kanban")
@@ -173,6 +181,17 @@ defmodule CamelotWeb.DocsControllerTest do
   end
 
   describe "GET /sitemap.xml" do
+    test "lists the comparison page", %{conn: conn} do
+      conn = get(conn, "/sitemap.xml")
+
+      assert response(conn, 200)
+
+      docs_url = CamelotWeb.Layouts.docs_url()
+
+      assert conn.resp_body =~
+               "<loc>#{docs_url}/compare/coding-agent-tools</loc>"
+    end
+
     test "lists the index and every published page as XML", %{conn: conn} do
       conn = get(conn, "/sitemap.xml")
 
@@ -194,6 +213,18 @@ defmodule CamelotWeb.DocsControllerTest do
   end
 
   describe "GET /llms.txt" do
+    test "lists the comparison page", %{conn: conn} do
+      conn = get(conn, "/llms.txt")
+
+      assert response(conn, 200)
+
+      docs_url = CamelotWeb.Layouts.docs_url()
+
+      assert conn.resp_body =~
+               "[Camelot AI vs Vibe Kanban, Pi, Oh My Pi and OpenRig]" <>
+                 "(#{docs_url}/compare/coding-agent-tools)"
+    end
+
     test "returns a plain-text llms.txt with page links", %{conn: conn} do
       conn = get(conn, "/llms.txt")
 
