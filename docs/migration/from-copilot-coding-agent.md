@@ -24,7 +24,9 @@ and
 Camelot AI is for teams who like that loop and want two things on top:
 a **plan gate** that pauses for your approval before any code is
 written, and the freedom to **pick the agent** (Claude Code, Codex or
-Kimi Code) running on **your own API credentials**.
+Kimi Code) running on **your own API credentials**. See
+[how Camelot AI compares with Vibe Kanban, Pi, Oh My Pi and
+OpenRig](../compare/coding-agent-tools.md).
 
 ## What carries over and what does not
 

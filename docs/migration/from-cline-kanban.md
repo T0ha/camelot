@@ -18,7 +18,9 @@ You used Cline Kanban, Cline's CLI-agnostic, local, single-user
 kanban board for driving coding agents (see the
 [Cline Kanban announcement](https://cline.bot/blog/kanban)), and now
 need a board that is **shared with your team** and backed by your
-GitHub repository instead of living on one machine.
+GitHub repository instead of living on one machine. See
+[how Camelot AI compares with Vibe Kanban, Pi, Oh My Pi and
+OpenRig](../compare/coding-agent-tools.md).
 
 ## What carries over and what does not
 

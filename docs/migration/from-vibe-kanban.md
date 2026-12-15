@@ -24,6 +24,8 @@ source (see the
 [Nimbalyst post](https://nimbalyst.com/blog/vibe-kanban) covering the
 transition). If that leaves you wanting a board that is shared with
 your team and backed by something durable, Camelot AI is that board.
+See [how Camelot AI compares with Vibe Kanban, Pi, Oh My Pi and
+OpenRig](../compare/coding-agent-tools.md).
 
 ## What carries over and what does not
 
