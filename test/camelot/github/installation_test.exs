@@ -3,8 +3,6 @@ defmodule Camelot.Github.InstallationTest do
 
   alias Camelot.Github.Installation
 
-  require Ash.Query
-
   defp unique_installation_id, do: System.unique_integer([:positive])
 
   defp installation!(attrs \\ %{}) do

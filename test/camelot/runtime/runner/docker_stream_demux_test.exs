@@ -48,7 +48,7 @@ defmodule Camelot.Runtime.Runner.DockerStreamDemuxTest do
       f2 = frame(2, "second")
       combined = f1 <> f2
       mid = byte_size(f1) + 4
-      <<part1::binary-size(mid), part2::binary>> = combined
+      <<part1::binary-size(^mid), part2::binary>> = combined
 
       {payloads1, buf1} = DockerStreamDemux.drain(<<>>, part1)
       assert payloads1 == ["first"]

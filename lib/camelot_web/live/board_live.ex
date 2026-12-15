@@ -26,7 +26,6 @@ defmodule CamelotWeb.BoardLive do
 
   # Optional `datetime-local` pins on the New Task form, entered in the
   # user's own zone.
-  require Ash.Query
   require Logger
 
   @schedule_inputs ["start_at", "deadline_at"]
