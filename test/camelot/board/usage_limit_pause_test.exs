@@ -64,9 +64,9 @@ defmodule Camelot.Board.UsageLimitPauseTest do
 
     test "leaves a queued sibling whose start_at is after the reset alone", ctx do
       credential!(ctx.user, :claude_api_key)
-      reset_at = DateTime.add(DateTime.utc_now(), 3600, :second)
+      reset_at = DateTime.shift(DateTime.utc_now(), hour: 1)
       task = create_task(ctx)
-      sibling = create_task(ctx, %{start_at: DateTime.add(reset_at, 86_400, :second)})
+      sibling = create_task(ctx, %{start_at: DateTime.shift(reset_at, day: 1)})
 
       assert :ok = UsageLimitPause.pause(task.id, :claude_api_key, info(reset_at))
 
@@ -78,9 +78,9 @@ defmodule Camelot.Board.UsageLimitPauseTest do
 
     test "pauses a queued sibling whose start_at is before the reset", ctx do
       credential!(ctx.user, :claude_api_key)
-      reset_at = DateTime.add(DateTime.utc_now(), 3600, :second)
+      reset_at = DateTime.shift(DateTime.utc_now(), hour: 1)
       task = create_task(ctx)
-      sibling = create_task(ctx, %{start_at: DateTime.add(DateTime.utc_now(), 60, :second)})
+      sibling = create_task(ctx, %{start_at: DateTime.shift(DateTime.utc_now(), minute: 1)})
 
       assert :ok = UsageLimitPause.pause(task.id, :claude_api_key, info(reset_at))
 
