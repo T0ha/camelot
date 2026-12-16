@@ -54,6 +54,24 @@ defmodule Camelot.Github.Resolver do
     end
   end
 
+  @pr_url ~r{^https://github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)(?:[/?#].*)?$}i
+
+  @doc """
+  Parses a GitHub PR URL (`https://github.com/<owner>/<repo>/pull/<n>`)
+  into `{:ok, {owner, repo, number}}`. A trailing slash and extra path
+  segments (`/files`) are tolerated; anything else is `:error`.
+  """
+  @spec parse_pr_url(String.t() | nil) ::
+          {:ok, {String.t(), String.t(), pos_integer()}} | :error
+  def parse_pr_url(url) when is_binary(url) do
+    case Regex.run(@pr_url, url) do
+      [_, owner, repo, number] -> {:ok, {owner, repo, String.to_integer(number)}}
+      _ -> :error
+    end
+  end
+
+  def parse_pr_url(_url), do: :error
+
   defp matching_by_login(_installations, nil), do: nil
 
   defp matching_by_login(installations, github_owner) do
