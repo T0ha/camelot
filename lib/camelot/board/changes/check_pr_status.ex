@@ -133,9 +133,12 @@ defmodule Camelot.Board.Changes.CheckPrStatus do
   defp github_owner(task) do
     case pr_target(task) do
       {owner, _repo, _pr} -> owner
-      :none -> nil
+      :none -> project_owner(task)
     end
   end
+
+  defp project_owner(%{project: %{github_owner: owner}}), do: owner
+  defp project_owner(_task), do: nil
 
   @doc """
   The `{owner, repo, number}` of the task's PR.
