@@ -163,6 +163,22 @@ defmodule Camelot.Board.PrApprovalTest do
       assert opts[:merge_method] == :squash
     end
 
+    test "merges the PR in the repo from pr_url", context do
+      StubPullRequestApi.install()
+      github_installation!(context.user, %{account_login: "other-org"})
+
+      task =
+        pr_task!(context, %{
+          pr_number: 6,
+          pr_url: "https://github.com/other-org/elsewhere/pull/6"
+        })
+
+      assert {:ok, %{stage: :done}} = PrApproval.approve_and_merge(task)
+
+      assert_receive {:approve_pull_request, "other-org", "elsewhere", 6, _opts}
+      assert_receive {:merge_pull_request, "other-org", "elsewhere", 6, _opts}
+    end
+
     test "merges with the configured merge method", context do
       previous = Application.get_env(:camelot, :pr_merge)
       Application.put_env(:camelot, :pr_merge, method: :merge)
@@ -241,7 +257,7 @@ defmodule Camelot.Board.PrApprovalTest do
           actor: user
         )
 
-      task = pr_task!(%{user: user, project: local_project})
+      task = pr_task!(%{user: user, project: local_project}, %{pr_url: nil})
 
       assert {:ok, merged} = PrApproval.approve_and_merge(task)
       assert merged.stage == :done

@@ -150,15 +150,7 @@ defmodule Camelot.Board.PrApproval do
 
   # `{owner, repo, pr_number}` when the task has a PR to merge, `:none`
   # for local projects and tasks that never opened one.
-  defp pull_request(%{pr_number: nil}), do: :none
-  defp pull_request(%{project: %{github_owner: nil}}), do: :none
-  defp pull_request(%{project: %{github_repo: nil}}), do: :none
-
-  defp pull_request(%{pr_number: pr_number, project: %{github_owner: owner, github_repo: repo}}) do
-    {owner, repo, pr_number}
-  end
-
-  defp pull_request(_task), do: :none
+  defp pull_request(task), do: CheckPrStatus.pr_target(task)
 
   defp merge_and_complete(task, :none), do: complete(task)
 
