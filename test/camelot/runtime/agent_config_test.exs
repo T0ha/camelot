@@ -17,6 +17,7 @@ defmodule Camelot.Runtime.AgentConfigTest do
   alias Camelot.Projects.Project
   alias Camelot.Prompts.PromptTemplate
   alias Camelot.Runtime.AgentConfig
+  alias Camelot.Runtime.OutputContract
 
   require Ash.Query
 
@@ -165,37 +166,47 @@ defmodule Camelot.Runtime.AgentConfigTest do
   end
 
   describe "output_schema/2 and resolve_output_schema_path/2" do
-    test "planning carries the strict schema; the other stages carry none", ctx do
-      assert AgentConfig.output_schema(ctx.codex, :planning) ==
-               CodexDefaults.planning_output_schema()
+    test "every stage carries its strict result-object schema", ctx do
+      for stage <- OutputContract.stages() do
+        assert AgentConfig.output_schema(ctx.codex, stage) ==
+                 OutputContract.strict_json_schema(stage)
+      end
 
-      assert is_nil(AgentConfig.output_schema(ctx.codex, :executing))
-      assert is_nil(AgentConfig.output_schema(ctx.codex, :pr))
       assert is_nil(AgentConfig.output_schema(ctx.claude, :planning))
     end
 
-    test "the schema satisfies OpenAI strict structured-output mode" do
-      schema = Jason.decode!(CodexDefaults.planning_output_schema())
+    test "the planning schema satisfies OpenAI strict structured-output mode" do
+      schema = Jason.decode!(CodexDefaults.output_schema(:planning))
 
       # Codex forwards the schema verbatim; strict mode 400s the turn
       # before the model runs unless both of these hold.
       assert schema["additionalProperties"] == false
-      assert Enum.sort(schema["required"]) == ~w(decision plan questions)
+      assert Enum.sort(schema["required"]) == ~w(decision plan plan_file questions)
 
       # …so an "optional" field is a nullable union instead.
       assert schema["properties"]["plan"]["type"] == ["string", "null"]
       assert schema["properties"]["questions"]["type"] == ["array", "null"]
     end
 
-    test "substitutes the path placeholder in the planning args", ctx do
+    test "substitutes the path placeholder in every stage's args", ctx do
       resolved = AgentConfig.resolve_output_schema_path(ctx.codex, "/tmp/schema-1.json")
 
       assert resolved.permission_args_by_stage["planning"] ==
                ["--sandbox", "read-only", "--output-schema", "/tmp/schema-1.json"]
 
-      # Stages without the placeholder are untouched.
-      assert resolved.permission_args_by_stage["executing"] ==
-               ctx.codex.permission_args_by_stage["executing"]
+      for stage <- ["executing", "pr"] do
+        assert resolved.permission_args_by_stage[stage] == [
+                 "--dangerously-bypass-approvals-and-sandbox",
+                 "--output-schema",
+                 "/tmp/schema-1.json"
+               ]
+      end
+    end
+
+    test "args without the placeholder are untouched", ctx do
+      resolved = AgentConfig.resolve_output_schema_path(ctx.claude, "/tmp/schema-1.json")
+
+      assert resolved.permission_args_by_stage == ctx.claude.permission_args_by_stage
     end
 
     test "the resolved path reaches argv", ctx do
@@ -467,10 +478,6 @@ defmodule Camelot.Runtime.AgentConfigTest do
     test "declares the credential that becomes OPENAI_API_KEY", ctx do
       assert ctx.codex.required_credential_kinds == [:openai_api_key]
     end
-
-    test "can recognise a clarifying question in free-text planning output", ctx do
-      assert ctx.codex.question_phrases != []
-    end
   end
 
   describe "render_permission_args/3" do
@@ -480,8 +487,12 @@ defmodule Camelot.Runtime.AgentConfigTest do
       assert ClaudeCodeDefaults.planning_system_prompt() in rendered.permission_args_by_stage["planning"]
       assert ClaudeCodeDefaults.execution_system_prompt() in rendered.permission_args_by_stage["executing"]
 
-      assert rendered.permission_args_by_stage["pr"] ==
-               ["--append-system-prompt", ""]
+      assert rendered.permission_args_by_stage["pr"] == [
+               "--append-system-prompt",
+               ClaudeCodeDefaults.pr_system_prompt(),
+               "--json-schema",
+               OutputContract.json_schema(:pr)
+             ]
     end
 
     test "a project-scoped PromptTemplate with the same slug wins over the system-global one",
@@ -568,7 +579,7 @@ defmodule Camelot.Runtime.AgentConfigTest do
 
       assert ClaudeCodeDefaults.planning_system_prompt() in rendered.permission_args_by_stage["planning"]
       assert ClaudeCodeDefaults.execution_system_prompt() in rendered.permission_args_by_stage["executing"]
-      assert rendered.permission_args_by_stage["pr"] == ["--append-system-prompt", ""]
+      assert ClaudeCodeDefaults.pr_system_prompt() in rendered.permission_args_by_stage["pr"]
       assert log =~ "Missing PromptTemplate"
     end
 
@@ -728,7 +739,15 @@ defmodule Camelot.Runtime.AgentConfigTest do
 
       assert prompt =~ "background task"
       assert prompt =~ "gh pr create"
-      assert prompt =~ "PR URL"
+    end
+
+    test "ends with the result object, not a trailing PR URL" do
+      prompt = ClaudeCodeDefaults.execution_system_prompt()
+
+      assert prompt =~ "StructuredOutput"
+      assert prompt =~ ~s(decision="pr")
+      assert prompt =~ ~s(decision="blocked")
+      refute prompt =~ "last line"
     end
   end
 
@@ -813,8 +832,6 @@ defmodule Camelot.Runtime.AgentConfigTest do
       internal_tools: ["EnterPlanMode", "ExitPlanMode"],
       env_vars: %{"CLAUDECODE" => "false"},
       parser: :claude_code_json,
-      pr_url_pattern: "https://github\\.com/[^\\s]+/pull/(\\d+)",
-      question_phrases: [],
       base_retry_delay_ms: 5_000
     }
   end

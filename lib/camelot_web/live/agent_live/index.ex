@@ -2,7 +2,7 @@ defmodule CamelotWeb.AgentLive.Index do
   @moduledoc """
   LiveView for managing Agent (CLI template) rows.
 
-  Array fields (base_args, internal_tools, question_phrases)
+  Array fields (base_args, internal_tools, available_models)
   are edited as one-entry-per-line textareas. Map fields
   (permission_args_by_stage, system_prompt_by_stage, env_vars)
   are edited as JSON textareas and validated on save.
@@ -27,9 +27,9 @@ defmodule CamelotWeb.AgentLive.Index do
   ]
 
   @text_fields ~w(slug name command_prefix executable prompt_flag
-                  tools_flag model_flag tools_separator parser pr_url_pattern
+                  tools_flag model_flag tools_separator parser
                   runner_image default_model)
-  @array_fields ~w(base_args internal_tools question_phrases
+  @array_fields ~w(base_args internal_tools
                    required_credential_kinds available_models)
   @map_fields ~w(permission_args_by_stage system_prompt_by_stage
                  output_schema_by_stage env_vars runner_resources
@@ -237,8 +237,6 @@ defmodule CamelotWeb.AgentLive.Index do
       "internal_tools" => "",
       "env_vars" => "{}",
       "parser" => "raw_text",
-      "pr_url_pattern" => "https://github\\.com/[^\\s]+/pull/(\\d+)",
-      "question_phrases" => "",
       "base_retry_delay_ms" => "5000",
       "max_retries" => "3",
       "runner_image" => "",
@@ -267,8 +265,6 @@ defmodule CamelotWeb.AgentLive.Index do
       "internal_tools" => lines(agent.internal_tools),
       "env_vars" => Jason.encode!(agent.env_vars, pretty: true),
       "parser" => to_string(agent.parser),
-      "pr_url_pattern" => agent.pr_url_pattern,
-      "question_phrases" => lines(agent.question_phrases),
       "base_retry_delay_ms" => to_string(agent.base_retry_delay_ms),
       "max_retries" => to_string(agent.max_retries),
       "runner_image" => agent.runner_image || "",
@@ -312,8 +308,6 @@ defmodule CamelotWeb.AgentLive.Index do
          internal_tools: split_lines(form_p["internal_tools"]),
          env_vars: env,
          parser: parse_atom(form_p["parser"]),
-         pr_url_pattern: form_p["pr_url_pattern"],
-         question_phrases: split_lines(form_p["question_phrases"]),
          base_retry_delay_ms: retry_ms,
          max_retries: max_retries,
          runner_image: nilify(form_p["runner_image"]),
@@ -542,17 +536,6 @@ defmodule CamelotWeb.AgentLive.Index do
               type="select"
               label="Output parser"
               options={@parser_options}
-            />
-            <.input
-              field={@form[:pr_url_pattern]}
-              type="text"
-              label="PR URL regex"
-            />
-            <.input
-              field={@form[:question_phrases]}
-              type="textarea"
-              label="Question phrases (one per line)"
-              rows="4"
             />
             <.input
               field={@form[:base_retry_delay_ms]}

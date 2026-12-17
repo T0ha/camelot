@@ -39,8 +39,6 @@ defmodule Camelot.Runtime.AgentConfig do
             internal_tools: [],
             env_vars: %{},
             parser: :raw_text,
-            pr_url_pattern: nil,
-            question_phrases: [],
             base_retry_delay_ms: 5_000,
             runner_image: nil,
             runner_resources: %{},
@@ -60,8 +58,6 @@ defmodule Camelot.Runtime.AgentConfig do
           internal_tools: [String.t()],
           env_vars: %{optional(String.t()) => String.t()},
           parser: OutputParser.parser(),
-          pr_url_pattern: String.t() | nil,
-          question_phrases: [String.t()],
           base_retry_delay_ms: pos_integer(),
           runner_image: String.t() | nil,
           runner_resources: %{optional(String.t()) => String.t()},
@@ -88,8 +84,6 @@ defmodule Camelot.Runtime.AgentConfig do
       internal_tools: override(project.internal_tools_override, agent.internal_tools),
       env_vars: override(project.env_vars_override, agent.env_vars),
       parser: agent.parser,
-      pr_url_pattern: agent.pr_url_pattern,
-      question_phrases: agent.question_phrases,
       base_retry_delay_ms:
         override(
           project.base_retry_delay_ms_override,
@@ -217,13 +211,6 @@ defmodule Camelot.Runtime.AgentConfig do
     Enum.map(env, fn {k, v} ->
       {to_charlist(k), to_charlist(v)}
     end)
-  end
-
-  @spec compile_pr_url_pattern(t()) :: Regex.t() | nil
-  def compile_pr_url_pattern(%__MODULE__{pr_url_pattern: nil}), do: nil
-
-  def compile_pr_url_pattern(%__MODULE__{pr_url_pattern: pattern}) do
-    Regex.compile!(pattern)
   end
 
   defp override(nil, fallback), do: fallback

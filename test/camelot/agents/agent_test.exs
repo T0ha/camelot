@@ -9,6 +9,38 @@ defmodule Camelot.Agents.AgentTest do
   alias Ecto.Adapters.SQL
 
   describe "seeded data" do
+    # The migrated database, not just the defaults modules, must be on
+    # the result-object contract: `20261211090000_…` rewrites the rows
+    # earlier migrations left on the "PR URL on the last line" prompts.
+    test "every built-in stage prompt asks for the result object" do
+      for module <- [ClaudeCodeDefaults, CodexDefaults, AntigravityDefaults, KimiDefaults],
+          stage <- [:planning, :execution, :pr] do
+        slug = apply(module, :"#{stage}_system_prompt_slug", [])
+
+        %{rows: [[body]]} =
+          SQL.query!(
+            Camelot.Repo,
+            "SELECT body FROM prompt_templates WHERE slug = $1 AND project_id IS NULL AND user_id IS NULL",
+            [slug]
+          )
+
+        assert body == apply(module, :"#{stage}_system_prompt", []), slug
+        refute body =~ "last line", slug
+      end
+    end
+
+    test "every built-in agent carries the result-object schema on every stage" do
+      assert agent!("claude_code").permission_args_by_stage ==
+               ClaudeCodeDefaults.permission_args_by_stage()
+
+      assert agent!("antigravity").permission_args_by_stage ==
+               AntigravityDefaults.permission_args_by_stage()
+
+      codex = agent!("codex")
+      assert codex.permission_args_by_stage == CodexDefaults.permission_args_by_stage()
+      assert codex.output_schema_by_stage == CodexDefaults.output_schema_by_stage()
+    end
+
     test "claude_code agent exists with expected fields" do
       agent = agent!("claude_code")
 
@@ -60,7 +92,6 @@ defmodule Camelot.Agents.AgentTest do
       assert agent.system_prompt_by_stage ==
                AntigravityDefaults.system_prompt_by_stage()
 
-      assert agent.question_phrases == AntigravityDefaults.question_phrases()
       assert agent.runner_image == AntigravityDefaults.runner_image()
       assert agent.required_credential_kinds == [:gemini_api_key]
     end
@@ -139,7 +170,6 @@ defmodule Camelot.Agents.AgentTest do
       assert agent.system_prompt_by_stage == KimiDefaults.system_prompt_by_stage()
       assert agent.output_schema_by_stage == %{}
       assert agent.env_vars == KimiDefaults.env_vars()
-      assert agent.question_phrases == KimiDefaults.question_phrases()
       assert agent.runner_image == KimiDefaults.runner_image()
       assert agent.required_credential_kinds == [:kimi_api_key]
     end
