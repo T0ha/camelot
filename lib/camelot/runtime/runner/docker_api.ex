@@ -27,8 +27,6 @@ defmodule Camelot.Runtime.Runner.DockerApi do
 
   alias Camelot.Runtime.Runner.DockerStreamDemux
 
-  require Logger
-
   @api_version "v1.43"
   @manager_proxy_key {__MODULE__, :manager_proxy_ip}
   @probe_timeout_ms 5_000

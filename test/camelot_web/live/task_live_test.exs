@@ -137,7 +137,7 @@ defmodule CamelotWeb.TaskLiveTest do
         Ash.update(
           task,
           %{
-            paused_until: DateTime.add(DateTime.utc_now(), 3600, :second),
+            paused_until: DateTime.shift(DateTime.utc_now(), hour: 1),
             pause_reason: "Paused: provider usage limit reached. Resumes around later."
           },
           action: :pause_for_usage_limit

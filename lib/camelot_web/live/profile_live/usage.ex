@@ -196,7 +196,7 @@ defmodule CamelotWeb.ProfileLive.Usage do
   defp manual_resets_at(%DateTime{} = resets_on, _snapshot, _window, _now), do: resets_on
   defp manual_resets_at(nil, %{resets_at: resets_at}, _window, _now), do: resets_at
   defp manual_resets_at(nil, nil, :monthly, now), do: DateTime.shift(now, month: 1)
-  defp manual_resets_at(nil, nil, :weekly, now), do: DateTime.add(now, 7, :day)
+  defp manual_resets_at(nil, nil, :weekly, now), do: DateTime.shift(now, week: 1)
 
   defp quota_title(:monthly), do: "Monthly"
   defp quota_title(:weekly), do: "Weekly"

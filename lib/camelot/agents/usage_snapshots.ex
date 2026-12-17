@@ -30,7 +30,6 @@ defmodule Camelot.Agents.UsageSnapshots do
   alias Camelot.Runtime.RateLimitEvents
 
   require Ash.Query
-  require Logger
 
   @default_minutes_per_percent 30
 

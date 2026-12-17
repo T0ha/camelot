@@ -83,7 +83,7 @@ defmodule CamelotWeb.ProfileLive.ApiKeysTest do
       Ash.update(
         cred,
         %{
-          usage_limited_until: DateTime.add(DateTime.utc_now(), 3600),
+          usage_limited_until: DateTime.shift(DateTime.utc_now(), hour: 1),
           usage_limit_window: "5h"
         },
         action: :mark_usage_limited
