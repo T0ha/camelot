@@ -12,7 +12,7 @@ defmodule Camelot.Board.Column do
 
   alias Camelot.Board.Task
 
-  @waiting_stages [:todo, :planning, :executing]
+  @waiting_stages Task.waiting_stages()
 
   @type card :: %Task{}
 
