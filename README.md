@@ -1,6 +1,6 @@
 # 🏰 Camelot AI
 
-> Agents work your backlog. You approve every plan.
+> Run your AI agents in the background, not on your laptop.
 
 <p align="center">
   <a href="https://camelotai.tech?utm_source=github&utm_medium=readme&utm_campaign=hero">
@@ -17,10 +17,10 @@
   <a href="https://trendshift.io/repositories/27720?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-27720" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/27720/daily?language=Elixir" alt="T0ha%2Fcamelot | Trendshift" width="250" height="55"/></a>
 </p>
 
-🏰 Camelot AI runs Claude Code, Kimi Code, Codex and Antigravity on your GitHub issues, each in
-its own container. The agent posts a plan on the issue, and nothing is written until
-you approve it. Runs are scheduled around your usage limits, and nothing merges
-without your review.
+🏰 Camelot AI is an open-source agent harness that runs Claude Code, Codex, Kimi Code and
+Antigravity on your GitHub issues, each in its own container. It schedules runs around
+your subscription limits, and no code is written until you approve the plan. Nothing
+merges without your review.
 
 **Try it without installing anything:**
 [Camelot AI Cloud](https://app.camelotai.tech/sign-in?utm_source=github&utm_medium=readme&utm_campaign=cloud)
