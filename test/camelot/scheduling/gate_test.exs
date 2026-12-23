@@ -46,21 +46,21 @@ defmodule Camelot.Scheduling.GateTest do
 
   describe "1. start_at" do
     test "a future start_at waits until then, even when everything else passes" do
-      start_at = DateTime.add(@now, 600, :second)
+      start_at = DateTime.shift(@now, minute: 10)
 
       assert Gate.decide(task(start_at: start_at, ignore_limits: true), nil, nil, @hour, @now) ==
                {:wait, :start_at, start_at}
     end
 
     test "a past start_at no longer gates" do
-      assert Gate.decide(task(start_at: DateTime.add(@now, -1, :second)), nil, nil, @hour, @now) ==
+      assert Gate.decide(task(start_at: DateTime.shift(@now, second: -1)), nil, nil, @hour, @now) ==
                :run
     end
   end
 
   describe "2. deadline" do
     test "is promoted once the deadline is within two estimated runs, bypassing cap and windows" do
-      deadline = DateTime.add(@now, 90 * 60, :second)
+      deadline = DateTime.shift(@now, minute: 90)
       t = task(deadline_at: deadline)
       p = policy(weekly_cap_percent: 50, windows: morning())
 
@@ -68,19 +68,19 @@ defmodule Camelot.Scheduling.GateTest do
     end
 
     test "is at risk when the estimated run can no longer finish in time" do
-      deadline = DateTime.add(@now, 30 * 60, :second)
+      deadline = DateTime.shift(@now, minute: 30)
 
       assert Gate.decide(task(deadline_at: deadline), nil, nil, @hour, @now) == {:run, :at_risk}
     end
 
     test "a passed deadline still runs, at risk" do
-      deadline = DateTime.add(@now, -60, :second)
+      deadline = DateTime.shift(@now, minute: -1)
 
       assert Gate.decide(task(deadline_at: deadline), nil, nil, @hour, @now) == {:run, :at_risk}
     end
 
     test "a far deadline does not bypass anything" do
-      deadline = DateTime.add(@now, 86_400, :second)
+      deadline = DateTime.shift(@now, day: 1)
       p = policy(weekly_cap_percent: 50)
 
       assert Gate.decide(task(deadline_at: deadline), p, snapshot(80.0), @hour, @now) ==
@@ -88,8 +88,8 @@ defmodule Camelot.Scheduling.GateTest do
     end
 
     test "start_at still comes first" do
-      start_at = DateTime.add(@now, 60, :second)
-      deadline = DateTime.add(@now, 120, :second)
+      start_at = DateTime.shift(@now, minute: 1)
+      deadline = DateTime.shift(@now, minute: 2)
 
       assert Gate.decide(task(start_at: start_at, deadline_at: deadline), nil, nil, @hour, @now) ==
                {:wait, :start_at, start_at}

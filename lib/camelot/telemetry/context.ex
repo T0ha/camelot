@@ -17,8 +17,6 @@ defmodule Camelot.Telemetry.Context do
 
   alias Camelot.Accounts.User
 
-  require Logger
-
   @production "production"
 
   # Configured as a string rather than a `Regex` because release

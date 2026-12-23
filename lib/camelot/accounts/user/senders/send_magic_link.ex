@@ -24,7 +24,7 @@ defmodule Camelot.Accounts.User.Senders.SendMagicLink do
 
   @impl true
   @spec send(
-          Ash.Resource.record() | String.t(),
+          Ash.Resource.Record.t() | String.t(),
           String.t(),
           keyword()
         ) :: :ok

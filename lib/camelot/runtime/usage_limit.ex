@@ -138,7 +138,7 @@ defmodule Camelot.Runtime.UsageLimit do
   end
 
   defp estimated_info(window, fallback, now) do
-    %{reset_at: DateTime.add(now, fallback_seconds(fallback), :second), window: window, estimated?: true}
+    %{reset_at: DateTime.shift(now, second: fallback_seconds(fallback)), window: window, estimated?: true}
   end
 
   defp fallback_seconds(:default), do: fallback_minutes() * 60
@@ -157,13 +157,13 @@ defmodule Camelot.Runtime.UsageLimit do
   defp limited_info(nil, window, now), do: estimated_info(window, :default, now)
 
   defp limited_info(%DateTime{} = reset_at, window, _now) do
-    %{reset_at: DateTime.add(reset_at, @margin_seconds, :second), window: window, estimated?: false}
+    %{reset_at: DateTime.shift(reset_at, second: @margin_seconds), window: window, estimated?: false}
   end
 
   defp parse_relative_wait(message, now) do
     case Regex.run(@relative_wait, message) do
       [_, "", ""] -> nil
-      [_, hours, minutes] -> DateTime.add(now, to_int(hours) * 3600 + to_int(minutes) * 60, :second)
+      [_, hours, minutes] -> DateTime.shift(now, second: to_int(hours) * 3600 + to_int(minutes) * 60)
       _ -> nil
     end
   end

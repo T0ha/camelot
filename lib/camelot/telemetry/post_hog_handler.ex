@@ -70,8 +70,8 @@ defmodule Camelot.Telemetry.PostHogHandler do
   @spec handle_ash_notify(%{
           resource: Ash.Resource.t(),
           action: Ash.Resource.Actions.action(),
-          actor: Ash.Resource.record() | nil,
-          data: Ash.Resource.record()
+          actor: Ash.Resource.Record.t() | nil,
+          data: Ash.Resource.Record.t()
         }) :: :ok
   defp handle_ash_notify(%{resource: resource, action: action, actor: actor, data: data}) do
     case Events.resolve(resource, action.name, data, actor) do
@@ -113,7 +113,7 @@ defmodule Camelot.Telemetry.PostHogHandler do
   # funnel's first step for good (a returning login is an upsert and
   # never re-emits `user_signed_up`) and count the inviter as signing
   # up once per invite.
-  @spec distinct_id(Ash.Resource.record(), Ash.Resource.record() | nil) :: String.t() | nil
+  @spec distinct_id(Ash.Resource.Record.t(), Ash.Resource.Record.t() | nil) :: String.t() | nil
   defp distinct_id(%User{id: id}, _actor), do: id
 
   defp distinct_id(data, actor) do

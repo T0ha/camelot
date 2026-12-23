@@ -198,7 +198,7 @@ defmodule Camelot.Telemetry.PostHogHandlerTest do
     # so without the signup window every login would look like a
     # conversion.
     test "a returning account's upsert does not re-emit user_signed_up" do
-      old = DateTime.add(DateTime.utc_now(), -3600, :second)
+      old = DateTime.shift(DateTime.utc_now(), hour: -1)
       returning = %User{id: Ash.UUID.generate(), inserted_at: old}
 
       assert Events.resolve(User, :register_with_github, returning, nil) == :skip
@@ -227,7 +227,7 @@ defmodule Camelot.Telemetry.PostHogHandlerTest do
     # whatever `:registration_enabled` says, so this needs no
     # application env mutation and stays async-safe.
     test "a real returning GitHub login keeps its signup time and stays silent" do
-      signed_up_at = DateTime.add(DateTime.utc_now(), -30, :day)
+      signed_up_at = DateTime.shift(DateTime.utc_now(), day: -30)
       existing = user!(%{confirmed_at: signed_up_at, inserted_at: signed_up_at})
 
       assert {:ok, user} = register_with_github(to_string(existing.email))

@@ -5,8 +5,8 @@ defmodule Camelot.Board.ColumnTest do
   alias Camelot.Board.Task
 
   @now DateTime.utc_now()
-  @future DateTime.add(@now, 86_400)
-  @past DateTime.add(@now, -86_400)
+  @future DateTime.shift(@now, day: 1)
+  @past DateTime.shift(@now, day: -1)
 
   defp task(attrs) do
     struct!(Task, Map.merge(%{stage: :todo, state: :queued, start_at: nil}, attrs))
@@ -55,12 +55,12 @@ defmodule Camelot.Board.ColumnTest do
     test "returns the earliest waiting start_at" do
       tasks = [
         task(%{start_at: @future}),
-        task(%{start_at: DateTime.add(@future, -3600)}),
+        task(%{start_at: DateTime.shift(@future, hour: -1)}),
         task(%{start_at: @past}),
         task(%{})
       ]
 
-      assert Column.next_start_at(tasks, @now) == DateTime.add(@future, -3600)
+      assert Column.next_start_at(tasks, @now) == DateTime.shift(@future, hour: -1)
     end
 
     test "is nil when nothing waits" do

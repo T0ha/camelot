@@ -49,7 +49,7 @@ defmodule Camelot.Board.Changes.DispatchGatedTelemetryTest do
       UsageSnapshots.record(
         user.id,
         :claude_api_key,
-        [%{window: :weekly, used_percent: 50.0, resets_at: DateTime.add(DateTime.utc_now(), 1, :day)}],
+        [%{window: :weekly, used_percent: 50.0, resets_at: DateTime.shift(DateTime.utc_now(), day: 1)}],
         :cli
       )
 
@@ -59,9 +59,7 @@ defmodule Camelot.Board.Changes.DispatchGatedTelemetryTest do
     assert [%{distinct_id: distinct_id, properties: %{reason: :cap}}] = gated_events(task)
     assert distinct_id == user.id
 
-    Ash.update!(Ash.get!(Task, task.id), %{start_at: DateTime.add(DateTime.utc_now(), 3600, :second)},
-      action: :set_schedule
-    )
+    Ash.update!(Ash.get!(Task, task.id), %{start_at: DateTime.shift(DateTime.utc_now(), hour: 1)}, action: :set_schedule)
 
     gate!(task)
 

@@ -28,7 +28,7 @@ defmodule Camelot.Github.InstallationTokenCacheTest do
   describe "fetch/1" do
     test "returns a cached token without minting when it has plenty of ttl left" do
       id = unique_installation_id()
-      far_future = DateTime.add(DateTime.utc_now(), 3_600, :second)
+      far_future = DateTime.shift(DateTime.utc_now(), hour: 1)
       :ets.insert(InstallationTokenCache, {id, "cached-token", far_future})
 
       assert {:ok, "cached-token"} = InstallationTokenCache.fetch(id)
@@ -67,7 +67,7 @@ defmodule Camelot.Github.InstallationTokenCacheTest do
     test "an expired cache entry is treated as a miss" do
       put_app_configured()
       id = unique_installation_id()
-      past = DateTime.add(DateTime.utc_now(), -10, :second)
+      past = DateTime.shift(DateTime.utc_now(), second: -10)
       :ets.insert(InstallationTokenCache, {id, "stale-token", past})
 
       # No installation row exists for this id, so the mint path
@@ -81,7 +81,7 @@ defmodule Camelot.Github.InstallationTokenCacheTest do
     test "bypasses a still-valid cached entry and re-mints" do
       put_app_configured()
       id = unique_installation_id()
-      far_future = DateTime.add(DateTime.utc_now(), 3_600, :second)
+      far_future = DateTime.shift(DateTime.utc_now(), hour: 1)
       :ets.insert(InstallationTokenCache, {id, "cached-token", far_future})
 
       # `fetch/1` would return the cached token; `refresh/1` must ignore
@@ -94,7 +94,7 @@ defmodule Camelot.Github.InstallationTokenCacheTest do
     test "drops the cached entry even when the re-mint fails" do
       put_app_configured()
       id = unique_installation_id()
-      far_future = DateTime.add(DateTime.utc_now(), 3_600, :second)
+      far_future = DateTime.shift(DateTime.utc_now(), hour: 1)
       :ets.insert(InstallationTokenCache, {id, "cached-token", far_future})
 
       assert InstallationTokenCache.refresh(id) == {:error, :not_found}
