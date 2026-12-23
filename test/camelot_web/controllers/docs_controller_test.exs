@@ -108,7 +108,7 @@ defmodule CamelotWeb.DocsControllerTest do
       docs_url = CamelotWeb.Layouts.docs_url()
 
       assert body =~
-               ~s(<meta name="description" content="Camelot AI documentation: run Claude Code)
+               ~s(<meta name="description" content="Camelot AI is an open-source agent harness)
 
       assert body =~ ~s(<link rel="canonical" href="#{docs_url}/")
       assert body =~ ~s(<meta property="og:type" content="website")
