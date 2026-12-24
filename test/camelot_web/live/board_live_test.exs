@@ -283,6 +283,37 @@ defmodule CamelotWeb.BoardLiveTest do
     assert Ash.get!(Task, task.id).state == :queued
   end
 
+  test "cancel_task and restart_task ignore a task outside the user's projects",
+       %{conn: conn} do
+    stranger =
+      Ash.Seed.seed!(User, %{
+        email: "stranger-#{System.unique_integer([:positive])}@example.com",
+        role: :user
+      })
+
+    {:ok, project} =
+      Ash.create(
+        Project,
+        %{name: "foreign-#{System.unique_integer()}", path: "/tmp/f"},
+        actor: stranger
+      )
+
+    task =
+      Ash.Seed.seed!(Task, %{
+        title: "foreign-task-#{System.unique_integer()}",
+        project_id: project.id,
+        creator_id: stranger.id,
+        stage: :executing,
+        state: :error
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert render_click(view, "restart_task", %{"id" => task.id}) =~ "Cannot restart task"
+    assert render_click(view, "cancel_task", %{"id" => task.id}) =~ "Cannot cancel task"
+    assert Ash.get!(Task, task.id).state == :error
+  end
+
   describe "attachments" do
     setup %{user: user} do
       {:ok, project} =
@@ -877,6 +908,10 @@ defmodule CamelotWeb.BoardLiveTest do
       send(view.pid, {:task_updated, added})
 
       assert column_titles(view, :todo) == ["other-card"]
+    end
+
+    test "crafted list params do not crash the board", ctx do
+      assert {:ok, _view, _html} = live(ctx.conn, "/?q[]=x&model[a]=1&done[]=1")
     end
 
     test "Done shows the last 10 cards with show more, all and less", ctx do

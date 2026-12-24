@@ -1,6 +1,7 @@
 defmodule CamelotWeb.BoardViewTest do
   use ExUnit.Case, async: true
 
+  alias Camelot.Board.Task
   alias CamelotWeb.BoardView
 
   @project_id "6f1c1f5e-7f4b-4a4e-9a55-0d3f0c4c7a10"
@@ -65,6 +66,22 @@ defmodule CamelotWeb.BoardViewTest do
     end
   end
 
+  describe "from_params/1 with crafted params" do
+    test "lists and maps fall back to the default" do
+      params = %{
+        "q" => ["x"],
+        "model" => %{"a" => "1"},
+        "done" => ["1"],
+        "sort" => ["title"],
+        "dir" => %{"x" => "asc"},
+        "project" => ["id"],
+        "agent" => %{}
+      }
+
+      assert BoardView.from_params(params) == %BoardView{}
+    end
+  end
+
   describe "to_params/1" do
     test "the default view has no params" do
       assert BoardView.to_params(%BoardView{}) == %{}
@@ -125,6 +142,25 @@ defmodule CamelotWeb.BoardViewTest do
     test "show more adds ten" do
       assert %BoardView{done_limit: 20} = BoardView.show_more_done(%BoardView{})
       assert %BoardView{done_limit: :all} = BoardView.show_more_done(%BoardView{done_limit: :all})
+    end
+
+    test "show more and the URL stop at the :board action's page cap" do
+      max = Task.board_max_page()
+
+      assert %BoardView{done_limit: ^max} =
+               BoardView.show_more_done(%BoardView{done_limit: max - 5})
+
+      assert %BoardView{done_limit: ^max} =
+               BoardView.from_params(%{"done" => "100000"})
+    end
+
+    test "more_done?/2 offers another page only below the cap" do
+      max = Task.board_max_page()
+
+      assert BoardView.more_done?(%BoardView{}, 11)
+      refute BoardView.more_done?(%BoardView{}, 10)
+      refute BoardView.more_done?(%BoardView{done_limit: max}, max + 1)
+      refute BoardView.more_done?(%BoardView{done_limit: :all}, 1)
     end
 
     test "changing a filter resets the Done limit" do

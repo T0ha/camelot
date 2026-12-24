@@ -21,7 +21,10 @@ defmodule CamelotWeb.BoardView do
     * `scope` — `all` for the admin "Showing: All" toggle
   """
 
+  alias Camelot.Board.Task
+
   @done_page 10
+  @done_max Task.board_max_page()
 
   @sorts %{
     "updated_at" => :updated_at,
@@ -37,6 +40,9 @@ defmodule CamelotWeb.BoardView do
   @type sort :: :updated_at | :start | :project | :title | :agent | :model
   @type dir :: :asc | :desc
   @type done_limit :: pos_integer() | :all
+
+  @typedoc "One URL param: a list or a map when crafted as `?q[]=x`."
+  @type param :: String.t() | [param()] | %{optional(String.t()) => param()} | nil
 
   @type t :: %__MODULE__{
           sort: sort(),
@@ -74,10 +80,22 @@ defmodule CamelotWeb.BoardView do
   def done_page, do: @done_page
 
   @doc """
+  Whether "Show more" can add a page: some Done cards are hidden and
+  the next page stays within what the `:board` action serves. Past
+  that, only "Show all" is offered.
+  """
+  @spec more_done?(t(), non_neg_integer()) :: boolean()
+  def more_done?(%__MODULE__{done_limit: :all}, _total), do: false
+
+  def more_done?(%__MODULE__{done_limit: limit}, total) do
+    total > limit and limit < @done_max
+  end
+
+  @doc """
   Reads a view from URL params. Unknown or malformed values fall back
   to their default.
   """
-  @spec from_params(%{optional(String.t()) => String.t()}) :: t()
+  @spec from_params(%{optional(String.t()) => param()}) :: t()
   def from_params(params) do
     sort = parse_sort(params["sort"])
 
@@ -134,7 +152,7 @@ defmodule CamelotWeb.BoardView do
   reset to the new key's natural direction otherwise. Any change goes
   back to the first page of Done.
   """
-  @spec update(t(), %{optional(String.t()) => String.t()}) :: t()
+  @spec update(t(), %{optional(String.t()) => param()}) :: t()
   def update(%__MODULE__{} = view, params) do
     changed = from_params(params)
 
@@ -155,7 +173,7 @@ defmodule CamelotWeb.BoardView do
   def show_more_done(%__MODULE__{done_limit: :all} = view), do: view
 
   def show_more_done(%__MODULE__{done_limit: limit} = view) do
-    %{view | done_limit: limit + @done_page}
+    %{view | done_limit: min(limit + @done_page, @done_max)}
   end
 
   @doc "Shows every Done card."
@@ -190,10 +208,10 @@ defmodule CamelotWeb.BoardView do
     |> Map.put(:done?, done?)
   end
 
-  @spec parse_sort(String.t() | nil) :: sort()
+  @spec parse_sort(param()) :: sort()
   defp parse_sort(value), do: Map.get(@sorts, value, :updated_at)
 
-  @spec parse_dir(String.t() | nil, sort()) :: dir()
+  @spec parse_dir(param(), sort()) :: dir()
   defp parse_dir(value, sort), do: Map.get(@dirs, value, natural_dir(sort))
 
   @spec natural_dir(sort()) :: dir()
@@ -205,7 +223,7 @@ defmodule CamelotWeb.BoardView do
   defp keep_dir(%__MODULE__{sort: sort, dir: dir}, sort), do: dir
   defp keep_dir(_view, sort), do: natural_dir(sort)
 
-  @spec parse_uuid(String.t() | nil) :: Ecto.UUID.t() | nil
+  @spec parse_uuid(param()) :: Ecto.UUID.t() | nil
   defp parse_uuid(nil), do: nil
 
   defp parse_uuid(value) do
@@ -215,26 +233,28 @@ defmodule CamelotWeb.BoardView do
     end
   end
 
-  @spec parse_text(String.t() | nil) :: String.t() | nil
-  defp parse_text(nil), do: nil
-
-  defp parse_text(value) do
+  @spec parse_text(param()) :: String.t() | nil
+  defp parse_text(<<_::binary>> = value) do
     case String.trim(value) do
       "" -> nil
       text -> text
     end
   end
 
-  @spec parse_done_limit(String.t() | nil) :: done_limit()
-  defp parse_done_limit("all"), do: :all
-  defp parse_done_limit(nil), do: @done_page
+  # Absent, or a crafted `?q[]=x` that arrives as a list or a map.
+  defp parse_text(_other), do: nil
 
-  defp parse_done_limit(value) do
+  @spec parse_done_limit(param()) :: done_limit()
+  defp parse_done_limit("all"), do: :all
+
+  defp parse_done_limit(<<_::binary>> = value) do
     case Integer.parse(value) do
-      {limit, ""} when limit > 0 -> limit
+      {limit, ""} when limit > 0 -> min(limit, @done_max)
       _invalid -> @done_page
     end
   end
+
+  defp parse_done_limit(_other), do: @done_page
 
   defp sort_param(:updated_at), do: nil
   defp sort_param(sort), do: Atom.to_string(sort)

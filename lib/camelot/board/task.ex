@@ -71,6 +71,10 @@ defmodule Camelot.Board.Task do
 
   @board_sorts [:updated_at, :start, :project, :title, :agent, :model]
 
+  # The largest Done page the `:board` action serves; "Show all" reads
+  # without a page, so it is not capped by this.
+  @board_max_page 250
+
   oban do
     scheduled_actions do
       schedule :dispatch_tasks, "* * * * *" do
@@ -613,7 +617,12 @@ defmodule Camelot.Board.Task do
         constraints(one_of: [:asc, :desc])
       end
 
-      pagination(offset?: true, countable: true, required?: false)
+      pagination(
+        offset?: true,
+        countable: true,
+        required?: false,
+        max_page_size: @board_max_page
+      )
 
       filter(
         expr(
@@ -1099,6 +1108,12 @@ defmodule Camelot.Board.Task do
   """
   @spec board_sorts() :: [atom()]
   def board_sorts, do: @board_sorts
+
+  @doc """
+  Returns the largest page the `:board` read action serves.
+  """
+  @spec board_max_page() :: pos_integer()
+  def board_max_page, do: @board_max_page
 
   @doc """
   Returns stages displayed as kanban columns.
