@@ -4,6 +4,7 @@ defmodule Camelot.RunnerImagesTest do
   alias Camelot.Agents.AntigravityDefaults
   alias Camelot.Agents.CodexDefaults
   alias Camelot.Agents.KimiDefaults
+  alias Camelot.Agents.OpenCodeDefaults
   alias Camelot.RunnerImages
 
   @runner_images_dir Path.join(File.cwd!(), "runner-images")
@@ -41,7 +42,8 @@ defmodule Camelot.RunnerImagesTest do
       for image <- [
             AntigravityDefaults.runner_image(),
             CodexDefaults.runner_image(),
-            KimiDefaults.runner_image()
+            KimiDefaults.runner_image(),
+            OpenCodeDefaults.runner_image()
           ] do
         assert image in images,
                "#{image} has no runner-images/<stack>/Dockerfile, so " <>

@@ -28,6 +28,12 @@ defmodule Camelot.Runtime.UsageLimit do
   The concurrent request limit is risk control, not a quota, so it
   stays on the normal retry path.
 
+  `:opencode_jsonl` is never a pause. Its free models need no
+  credential, so there is no credential row to mark limited, and
+  pausing would only stall the user's other keyless tasks. A free-tier
+  429 fails the run with a clear `opencode error: APIError (429): …`
+  and goes through the normal retry path instead.
+
   `estimated?` is true when the reset time is a fallback rather than
   read from the provider — `Camelot.Board.UsageLimitPause` then
   prefers a reset date the user entered for that quota window.
@@ -124,6 +130,8 @@ defmodule Camelot.Runtime.UsageLimit do
       nil -> detect_kimi_legacy(message, now)
     end
   end
+
+  def detect(:opencode_jsonl, _parsed, _output_buffer, _now), do: :none
 
   def detect(_parser, _parsed, _output_buffer, _now), do: :none
 

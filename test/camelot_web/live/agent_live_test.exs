@@ -27,7 +27,7 @@ defmodule CamelotWeb.AgentLiveTest do
       assert html =~ to_string(claude.max_retries)
     end
 
-    for slug <- ["kimi", "codex", "claude_code"] do
+    for slug <- ["kimi", "opencode", "codex", "claude_code"] do
       test "saving the #{slug} agent unchanged keeps its parser", %{conn: conn} do
         agent = agent!(unquote(slug))
 
@@ -39,6 +39,24 @@ defmodule CamelotWeb.AgentLiveTest do
 
         assert agent!(unquote(slug)).parser == agent.parser
       end
+    end
+
+    test "saving the opencode agent unchanged keeps it keyless and positional", %{conn: conn} do
+      agent = agent!("opencode")
+
+      {:ok, view, _html} = live(conn, ~p"/agents/#{agent.id}/edit")
+
+      view
+      |> form("#agent-form")
+      |> render_submit()
+
+      saved = agent!("opencode")
+      assert saved.required_credential_kinds == []
+      assert saved.prompt_flag == nil
+      assert saved.default_model == agent.default_model
+      assert saved.base_args == agent.base_args
+      assert saved.permission_args_by_stage == agent.permission_args_by_stage
+      assert saved.env_vars == agent.env_vars
     end
 
     test "runner image picker suggests Camelot's built images and fills the field", %{

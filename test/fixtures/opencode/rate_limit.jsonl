@@ -1,0 +1,3 @@
+INFO  2026-12-24T15:40:00 +12ms service=runner cloning repository
+{"type":"step_start","timestamp":1798126800000,"sessionID":"ses_ratelimit0000000000000000","part":{"id":"prt_ratelimit000000000000000001","sessionID":"ses_ratelimit0000000000000000","messageID":"msg_ratelimit000000000000000001","type":"step-start"}}
+{"type":"error","timestamp":1798126800500,"sessionID":"ses_ratelimit0000000000000000","error":{"name":"APIError","data":{"message":"Rate limit exceeded for free model opencode/deepseek-v4.1-flash-free. Please try again later.","statusCode":429,"isRetryable":true}}}
