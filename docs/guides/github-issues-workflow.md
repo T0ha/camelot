@@ -28,7 +28,7 @@ Here is what happens at each step:
 | Label | Who sets it | Meaning |
 |---|---|---|
 | `camelot` | a project member | Import this issue as a task. |
-| `camelot:agent:<slug>` | a project member | Run with this Agent CLI (its `slug` on `/agents`). If it's missing, the first agent by slug is used. |
+| `camelot:agent:<slug>` | a project member | Run with this Agent CLI (its `slug` on `/agents`). If it's missing, Camelot picks the agent that offers the `camelot:model:` model (the one whose credentials you hold, if several do); with no model label either, the first agent by slug is used. |
 | `camelot:model:<id>` | a project member | Pin the task's model. It must be one the agent offers the project owner. |
 | `camelot:skip-plan` | a project member | Use the issue body as the plan and start in execution. |
 | `camelot:approved` | a project member | Approve the pending plan, the same as `/approve`. |
@@ -43,7 +43,10 @@ the board instead.
 
 When the labels can't be resolved, Camelot creates no task. The agent
 slug may be unknown, the agent may not offer that model to the project
-owner, or the owner may lack the agent's credentials. In each case
+owner, or the owner may lack the agent's credentials. Without an agent label,
+it is also invalid when no agent offers the `camelot:model:` model, or
+several agents offer it and the owner holds credentials for none or
+more than one of them. In each case
 Camelot comments once, listing the valid agent slugs or model ids, and
 adds `camelot:invalid-config`. Fix the labels, or add the credentials,
 and the next import picks the issue up and removes
