@@ -8,7 +8,9 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
   project (`Camelot.Github.IssueTrust`), or by anyone before a project
   owner 👍-ed the issue. Its directive labels
   (`Camelot.Github.IssueDirectives`) — under the same rule — pick the
-  agent, the model, and whether planning is skipped. An agent, model or credential problem is explained in an
+  agent, the model, and whether planning is skipped. Without an agent
+  label, the model label picks the agent that offers that model to the
+  project owner. An agent, model or credential problem is explained in an
   issue comment instead of creating a task, and the issue is labelled
   `camelot:invalid-config`; the next sync retries it. See
   `docs/guides/github-issues-workflow.md`.
@@ -17,6 +19,7 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
 
   alias Camelot.Accounts.UserCredentials
   alias Camelot.Agents.Agent
+  alias Camelot.Agents.ModelAgents
   alias Camelot.Agents.ModelDiscovery
   alias Camelot.Board.Task
   alias Camelot.Github.Client
@@ -163,7 +166,7 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
     case resolve_config(directives, creator) do
       {:ok, agent} ->
         skip_planning? = skip_planning?(project, issue, directives, reactions)
-        create_task(project, issue, agent, directives.model, skip_planning?)
+        create_task(project, issue, agent, directives, skip_planning?)
 
       {:invalid, problems} ->
         report_invalid(project, issue, problems)
@@ -219,21 +222,24 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
   @spec resolve_config(IssueDirectives.t(), Camelot.Accounts.User.t()) ::
           {:ok, Agent.t()} | {:invalid, [String.t()]}
   def resolve_config(directives, creator) do
-    with {:ok, agent} <- resolve_agent(directives.agent_slug),
+    with {:ok, agent} <-
+           resolve_agent(directives.agent_slug, directives.model, creator),
          :ok <- check_model(agent, directives.model, creator),
          :ok <- check_credentials(agent, creator) do
       {:ok, agent}
     end
   end
 
-  defp resolve_agent(nil) do
+  defp resolve_agent(nil, nil, _creator) do
     case default_agent() do
       nil -> {:invalid, ["No Agent CLI is configured in Camelot yet."]}
       agent -> {:ok, agent}
     end
   end
 
-  defp resolve_agent(slug) do
+  defp resolve_agent(nil, model, creator), do: infer_agent(model, creator)
+
+  defp resolve_agent(slug, _model, _creator) do
     case Camelot.Agents.get_agent_by_slug(slug, authorize?: false) do
       {:ok, agent} ->
         {:ok, agent}
@@ -241,6 +247,46 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
       {:error, _not_found} ->
         {:invalid, ["Unknown agent `#{slug}`. Valid agent slugs: #{code_list(agent_slugs())}."]}
     end
+  end
+
+  # No agent label but a model label: pick the agent offering that model
+  # to the project owner.
+  defp infer_agent(model, creator) do
+    listing = ModelAgents.models_by_agent(creator.id)
+
+    listing
+    |> ModelAgents.offering(model)
+    |> pick_agent(model, creator, listing)
+  end
+
+  defp pick_agent([], model, _creator, listing) do
+    offered = Enum.map_join(listing, "; ", fn {agent, models} -> "`#{agent.slug}`: #{code_list(models)}" end)
+
+    {:invalid,
+     [
+       "No agent offers model `#{model}` to the project owner. " <>
+         "Add a `camelot:agent:<slug>` label, or use one of: #{offered}."
+     ]}
+  end
+
+  defp pick_agent([agent], _model, _creator, _listing), do: {:ok, agent}
+
+  defp pick_agent(agents, model, creator, _listing) do
+    held = UserCredentials.held_kinds(creator)
+
+    agents
+    |> Enum.filter(&UserCredentials.covered?(held, &1))
+    |> pick_covered(agents, model)
+  end
+
+  defp pick_covered([agent], _agents, _model), do: {:ok, agent}
+
+  defp pick_covered(_covered, agents, model) do
+    {:invalid,
+     [
+       "Model `#{model}` is offered by several agents (#{code_list(Enum.map(agents, & &1.slug))}). " <>
+         "Add a `camelot:agent:<slug>` label to choose one."
+     ]}
   end
 
   # The same set the task form offers and `Task`'s own `next_model`
@@ -289,7 +335,9 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
      ]}
   end
 
-  defp create_task(project, issue, agent, model, skip_planning?) do
+  defp create_task(project, issue, agent, directives, skip_planning?) do
+    model = directives.model
+
     case Ash.create(
            Task,
            %{
@@ -307,7 +355,7 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
       {:ok, task} ->
         IssueAttachments.import_from_issue!(task, issue["body"])
         clear_invalid_config(project, issue)
-        capture_attached(task, model, skip_planning?)
+        capture_attached(task, directives, skip_planning?)
         {:ok, task}
 
       {:error, error} ->
@@ -315,12 +363,17 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
     end
   end
 
+  defp agent_source(%{agent_slug: nil, model: nil}), do: "default"
+  defp agent_source(%{agent_slug: nil}), do: "model"
+  defp agent_source(_directives), do: "label"
+
   defp task_title(issue), do: "GH##{issue["number"]}: #{issue["title"]}"
 
-  defp capture_attached(task, model, skip_planning?) do
+  defp capture_attached(task, directives, skip_planning?) do
     Capture.capture("issue_attached", task.creator_id, %{
       data_id: task.id,
-      has_model_label: not is_nil(model),
+      has_model_label: not is_nil(directives.model),
+      agent_source: agent_source(directives),
       skip_planning: skip_planning?
     })
   end
@@ -398,8 +451,8 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
   end
 
   # GitHub-issue-synced tasks have no user present to pick a CLI
-  # agent, so unless a `camelot:agent:<slug>` label names one a
-  # pragmatic default is used: the first Agent CLI alphabetically by
+  # agent, so unless a `camelot:agent:<slug>` or `camelot:model:<id>`
+  # label settles it a pragmatic default is used: the first Agent CLI alphabetically by
   # slug.
   defp default_agent do
     Agent
