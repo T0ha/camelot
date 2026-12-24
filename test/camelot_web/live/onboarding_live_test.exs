@@ -175,6 +175,13 @@ defmodule CamelotWeb.OnboardingLiveTest do
   describe "agent key form in the guide" do
     @key_form "#onboarding-credential-form"
 
+    # The form only shows while the agent-key step is pending, which an
+    # install offering the keyless `opencode` agent never is.
+    setup do
+      Ash.destroy!(agent!("opencode"))
+      :ok
+    end
+
     test "renders the key type select and value field", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/projects")
 
