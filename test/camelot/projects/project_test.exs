@@ -1,6 +1,7 @@
 defmodule Camelot.Projects.ProjectTest do
   use Camelot.DataCase, async: true
 
+  alias Ash.Resource.Info
   alias Camelot.Accounts.User
   alias Camelot.Projects.Membership
   alias Camelot.Projects.Project
@@ -263,11 +264,44 @@ defmodule Camelot.Projects.ProjectTest do
     end
   end
 
-  describe "destroy" do
-    test "deletes a project" do
-      {:ok, project} = Ash.create(Project, @valid_attrs)
-      assert :ok = Ash.destroy!(project)
-      assert {:ok, []} = Ash.read(Project)
+  describe "soft delete" do
+    test "archives the project and keeps its related rows" do
+      require Ash.Query
+
+      user =
+        Ash.Seed.seed!(User, %{
+          email: "soft-delete-#{System.unique_integer()}@x.com"
+        })
+
+      {:ok, project} =
+        Ash.create(
+          Project,
+          %{
+            name: "soft-delete-#{System.unique_integer()}",
+            path: "/tmp/soft-delete"
+          },
+          actor: user
+        )
+
+      assert {:ok, archived} =
+               Ash.update(project, %{}, action: :archive)
+
+      assert archived.status == :archived
+
+      reloaded = Ash.get!(Project, project.id)
+      assert reloaded.status == :archived
+
+      memberships =
+        Membership
+        |> Ash.Query.filter(project_id == ^project.id)
+        |> Ash.read!(authorize?: false)
+
+      assert [%{user_id: user_id, role: :owner}] = memberships
+      assert user_id == user.id
+    end
+
+    test "does not expose the hard destroy action" do
+      refute Info.action(Project, :destroy)
     end
   end
 
