@@ -200,6 +200,19 @@ defmodule Camelot.Runtime.OutputContract do
   end
 
   @doc """
+  The result-object instructions for a CLI with no schema flag (Kimi,
+  OpenCode): answer with one bare JSON object of `prompt_shape/1`,
+  filled in per `decision_guide/1`.
+  """
+  @spec bare_object_instructions(stage()) :: String.t()
+  def bare_object_instructions(stage) do
+    "Answer with ONLY a JSON object as your final message — no prose, " <>
+      "no code fences. Its shape is " <>
+      prompt_shape(stage) <>
+      ". " <> decision_guide(stage) <> " Set the fields you are not using to null."
+  end
+
+  @doc """
   Turns a parsed result object into the stage's routing decision.
 
   Returns `:invalid` for anything that is not a well-formed object for

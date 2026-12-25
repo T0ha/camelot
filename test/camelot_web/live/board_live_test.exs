@@ -283,6 +283,37 @@ defmodule CamelotWeb.BoardLiveTest do
     assert Ash.get!(Task, task.id).state == :queued
   end
 
+  test "cancel_task and restart_task ignore a task outside the user's projects",
+       %{conn: conn} do
+    stranger =
+      Ash.Seed.seed!(User, %{
+        email: "stranger-#{System.unique_integer([:positive])}@example.com",
+        role: :user
+      })
+
+    {:ok, project} =
+      Ash.create(
+        Project,
+        %{name: "foreign-#{System.unique_integer()}", path: "/tmp/f"},
+        actor: stranger
+      )
+
+    task =
+      Ash.Seed.seed!(Task, %{
+        title: "foreign-task-#{System.unique_integer()}",
+        project_id: project.id,
+        creator_id: stranger.id,
+        stage: :executing,
+        state: :error
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    assert render_click(view, "restart_task", %{"id" => task.id}) =~ "Cannot restart task"
+    assert render_click(view, "cancel_task", %{"id" => task.id}) =~ "Cannot cancel task"
+    assert Ash.get!(Task, task.id).state == :error
+  end
+
   describe "attachments" do
     setup %{user: user} do
       {:ok, project} =
@@ -694,7 +725,7 @@ defmodule CamelotWeb.BoardLiveTest do
             creator_id: ctx.user.id,
             stage: :executing,
             state: :queued,
-            start_at: DateTime.add(DateTime.utc_now(), 3600)
+            start_at: DateTime.shift(DateTime.utc_now(), hour: 1)
           },
           attrs
         )
@@ -722,7 +753,7 @@ defmodule CamelotWeb.BoardLiveTest do
       {:ok, view, _html} = live(ctx.conn, ~p"/")
       assert has_element?(view, "#column-todo", task.title)
 
-      Ash.Seed.update!(task, %{start_at: DateTime.add(DateTime.utc_now(), -60)})
+      Ash.Seed.update!(task, %{start_at: DateTime.shift(DateTime.utc_now(), minute: -1)})
       send(view.pid, {:task_updated, task})
 
       assert has_element?(view, "#column-executing", task.title)
@@ -731,7 +762,7 @@ defmodule CamelotWeb.BoardLiveTest do
 
     test "re-reads the board when the nearest start time arrives", ctx do
       task =
-        waiting_card!(ctx, %{start_at: DateTime.add(DateTime.utc_now(), 1, :second)})
+        waiting_card!(ctx, %{start_at: DateTime.shift(DateTime.utc_now(), second: 1)})
 
       {:ok, view, _html} = live(ctx.conn, ~p"/")
       assert has_element?(view, "#column-todo", task.title)
@@ -739,6 +770,178 @@ defmodule CamelotWeb.BoardLiveTest do
       Process.sleep(1_300)
 
       assert has_element?(view, "#column-executing", task.title)
+    end
+  end
+
+  describe "sorting and filtering" do
+    setup %{user: user, home_project: project} do
+      other =
+        Ash.create!(
+          Project,
+          %{name: "other-#{System.unique_integer([:positive])}", path: "/tmp/other"},
+          actor: user
+        )
+
+      %{project: project, other: other}
+    end
+
+    defp board_card!(ctx, attrs) do
+      Ash.Seed.seed!(
+        Task,
+        Map.merge(
+          %{
+            title: "card-#{System.unique_integer([:positive])}",
+            project_id: ctx.project.id,
+            creator_id: ctx.user.id,
+            stage: :todo,
+            state: :queued
+          },
+          attrs
+        )
+      )
+    end
+
+    defp minutes_ago(n), do: DateTime.shift(DateTime.utc_now(), minute: -n)
+
+    defp column_titles(view, stage) do
+      view
+      |> element("#column-#{stage}")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("h3.card-title .task-title")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+    end
+
+    test "defaults to the newest update first", ctx do
+      board_card!(ctx, %{title: "older", updated_at: minutes_ago(10)})
+      board_card!(ctx, %{title: "newer", updated_at: minutes_ago(1)})
+
+      {:ok, view, _html} = live(ctx.conn, ~p"/")
+
+      assert column_titles(view, :todo) == ["newer", "older"]
+    end
+
+    test "sorting by title updates the URL", ctx do
+      board_card!(ctx, %{title: "Bravo", updated_at: minutes_ago(1)})
+      board_card!(ctx, %{title: "alpha", updated_at: minutes_ago(10)})
+
+      {:ok, view, _html} = live(ctx.conn, ~p"/")
+
+      view
+      |> form("#board-view-form", %{"view" => %{"sort" => "title"}})
+      |> render_change()
+
+      assert_patch(view, ~p"/?sort=title")
+      assert column_titles(view, :todo) == ["alpha", "Bravo"]
+
+      render_click(view, "toggle_sort_dir")
+      assert_patch(view, ~p"/?dir=desc&sort=title")
+      assert column_titles(view, :todo) == ["Bravo", "alpha"]
+    end
+
+    test "filters by project", ctx do
+      board_card!(ctx, %{title: "home-card"})
+      board_card!(ctx, %{title: "other-card", project_id: ctx.other.id})
+
+      {:ok, view, _html} = live(ctx.conn, ~p"/")
+
+      view
+      |> form("#board-view-form", %{"view" => %{"project" => ctx.other.id}})
+      |> render_change()
+
+      assert column_titles(view, :todo) == ["other-card"]
+    end
+
+    test "filters by agent and model", ctx do
+      claude = agent!("claude_code")
+      codex = agent!("codex")
+
+      board_card!(ctx, %{title: "claude-card", agent_id: claude.id, next_model: "m-one"})
+      board_card!(ctx, %{title: "codex-card", agent_id: codex.id, next_model: "m-two"})
+
+      {:ok, view, _html} = live(ctx.conn, ~p"/")
+
+      view
+      |> form("#board-view-form", %{"view" => %{"agent" => codex.id}})
+      |> render_change()
+
+      assert column_titles(view, :todo) == ["codex-card"]
+
+      {:ok, view, _html} = live(ctx.conn, ~p"/?model=m-one")
+      assert column_titles(view, :todo) == ["claude-card"]
+    end
+
+    test "searches titles ignoring case and can be cleared", ctx do
+      board_card!(ctx, %{title: "Fix the Login page"})
+      board_card!(ctx, %{title: "Write docs"})
+
+      {:ok, view, _html} = live(ctx.conn, ~p"/")
+
+      view
+      |> form("#board-view-form", %{"view" => %{"q" => "login"}})
+      |> render_change()
+
+      assert column_titles(view, :todo) == ["Fix the Login page"]
+
+      view |> element("#clear-board-view") |> render_click()
+      assert_patch(view, ~p"/")
+      assert length(column_titles(view, :todo)) == 2
+    end
+
+    test "the view is restored from the URL", ctx do
+      board_card!(ctx, %{title: "Bravo"})
+      board_card!(ctx, %{title: "alpha"})
+
+      {:ok, view, _html} = live(ctx.conn, ~p"/?sort=title&dir=desc")
+
+      assert column_titles(view, :todo) == ["Bravo", "alpha"]
+    end
+
+    test "a PubSub update keeps the active filter", ctx do
+      board_card!(ctx, %{title: "home-card"})
+      board_card!(ctx, %{title: "other-card", project_id: ctx.other.id})
+
+      {:ok, view, _html} = live(ctx.conn, ~p"/?project=#{ctx.other.id}")
+      assert column_titles(view, :todo) == ["other-card"]
+
+      added = board_card!(ctx, %{title: "late-home-card"})
+      send(view.pid, {:task_updated, added})
+
+      assert column_titles(view, :todo) == ["other-card"]
+    end
+
+    test "crafted list params do not crash the board", ctx do
+      assert {:ok, _view, _html} = live(ctx.conn, "/?q[]=x&model[a]=1&done[]=1")
+    end
+
+    test "Done shows the last 10 cards with show more, all and less", ctx do
+      for n <- 1..12 do
+        board_card!(ctx, %{
+          title: "done-#{n}",
+          stage: :done,
+          state: nil,
+          updated_at: minutes_ago(100 - n)
+        })
+      end
+
+      {:ok, view, _html} = live(ctx.conn, ~p"/")
+
+      assert length(column_titles(view, :done)) == 10
+      assert hd(column_titles(view, :done)) == "done-12"
+      assert view |> element("#column-done-count") |> render() =~ "10 / 12"
+
+      view |> element("#done-show-all") |> render_click()
+      assert_patch(view, ~p"/?done=all")
+      assert length(column_titles(view, :done)) == 12
+      refute has_element?(view, "#done-show-all")
+
+      view |> element("#done-show-less") |> render_click()
+      assert_patch(view, ~p"/")
+      assert length(column_titles(view, :done)) == 10
+
+      view |> element("#done-show-more") |> render_click()
+      assert_patch(view, ~p"/?done=20")
+      assert length(column_titles(view, :done)) == 12
     end
   end
 end

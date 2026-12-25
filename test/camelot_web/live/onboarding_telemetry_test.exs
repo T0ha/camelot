@@ -18,6 +18,13 @@ defmodule CamelotWeb.OnboardingTelemetryTest do
 
   setup :register_and_log_in_user
 
+  # These model an install with only keyed agents: the seeded keyless
+  # `opencode` row would complete the agent-key step for everyone.
+  setup do
+    Ash.destroy!(agent!("opencode"))
+    :ok
+  end
+
   test "the guide reports its own impression, once, with progress", %{conn: conn} do
     {:ok, _view, _html} = live(conn, ~p"/projects")
 

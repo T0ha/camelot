@@ -53,7 +53,7 @@ schemas:
 | Claude Code | `--json-schema` on **every** stage (`permission_args_by_stage`); the injected `StructuredOutput` tool returns the object in the result event's `structured_output` |
 | Antigravity | `--json-schema` on every stage, same `structured_output` field |
 | Codex | `--output-schema {{output_schema_path}}` on every stage; `output_schema_by_stage` holds the **strict** variant — every property in `required`, unused ones nullable, `additionalProperties: false` |
-| Kimi | no schema flag: the stage system prompt spells out the shape (`OutputContract.prompt_shape/1`) and the final answer must be one bare JSON object |
+| Kimi, OpenCode | no schema flag: the stage system prompt spells out the shape (`OutputContract.bare_object_instructions/1`) and the final answer must be one bare JSON object |
 | Custom (`raw_text`) | as Kimi: the final output must be one JSON object |
 
 The stage system prompts (`*_planning_system_prompt`,

@@ -28,6 +28,12 @@ defmodule Camelot.Runtime.UsageLimit do
   The concurrent request limit is risk control, not a quota, so it
   stays on the normal retry path.
 
+  `:opencode_jsonl` is never a pause. Its free models need no
+  credential, so there is no credential row to mark limited, and
+  pausing would only stall the user's other keyless tasks. A free-tier
+  429 fails the run with a clear `opencode error: APIError (429): …`
+  and goes through the normal retry path instead.
+
   `estimated?` is true when the reset time is a fallback rather than
   read from the provider — `Camelot.Board.UsageLimitPause` then
   prefers a reset date the user entered for that quota window.
@@ -125,6 +131,8 @@ defmodule Camelot.Runtime.UsageLimit do
     end
   end
 
+  def detect(:opencode_jsonl, _parsed, _output_buffer, _now), do: :none
+
   def detect(_parser, _parsed, _output_buffer, _now), do: :none
 
   # `provider.rate_limit` keeps the default fallback; balance and
@@ -138,7 +146,7 @@ defmodule Camelot.Runtime.UsageLimit do
   end
 
   defp estimated_info(window, fallback, now) do
-    %{reset_at: DateTime.add(now, fallback_seconds(fallback), :second), window: window, estimated?: true}
+    %{reset_at: DateTime.shift(now, second: fallback_seconds(fallback)), window: window, estimated?: true}
   end
 
   defp fallback_seconds(:default), do: fallback_minutes() * 60
@@ -157,13 +165,13 @@ defmodule Camelot.Runtime.UsageLimit do
   defp limited_info(nil, window, now), do: estimated_info(window, :default, now)
 
   defp limited_info(%DateTime{} = reset_at, window, _now) do
-    %{reset_at: DateTime.add(reset_at, @margin_seconds, :second), window: window, estimated?: false}
+    %{reset_at: DateTime.shift(reset_at, second: @margin_seconds), window: window, estimated?: false}
   end
 
   defp parse_relative_wait(message, now) do
     case Regex.run(@relative_wait, message) do
       [_, "", ""] -> nil
-      [_, hours, minutes] -> DateTime.add(now, to_int(hours) * 3600 + to_int(minutes) * 60, :second)
+      [_, hours, minutes] -> DateTime.shift(now, second: to_int(hours) * 3600 + to_int(minutes) * 60)
       _ -> nil
     end
   end

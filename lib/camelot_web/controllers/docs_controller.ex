@@ -9,12 +9,13 @@ defmodule CamelotWeb.DocsController do
   alias Camelot.Docs
   alias CamelotWeb.Layouts
 
-  @index_description "Camelot AI documentation: run Claude Code, Kimi Code " <>
-                       "and Codex on your GitHub issues, approve each plan, " <>
-                       "self-host or use the Cloud."
+  @index_description "Camelot AI is an open-source agent harness that runs " <>
+                       "Claude Code, Codex, Kimi Code, Antigravity and " <>
+                       "OpenCode on your GitHub issues, each in its own " <>
+                       "container."
 
   @llms_summary "Camelot AI runs coding agents (Claude Code, Kimi Code, " <>
-                  "Codex) on your GitHub issues behind a plan-approval gate, " <>
+                  "Codex, Antigravity, OpenCode) on your GitHub issues behind a plan-approval gate, " <>
                   "self-hosted or in the Cloud."
 
   @spec index(Plug.Conn.t(), map()) :: Plug.Conn.t()
@@ -22,7 +23,6 @@ defmodule CamelotWeb.DocsController do
     conn
     |> assign(:tree, Docs.tree())
     |> assign(:current, nil)
-    |> assign(:page_title, "Documentation")
     |> assign(:page_description, @index_description)
     |> render(:index)
   end

@@ -74,4 +74,23 @@ defmodule Camelot.Github.ResolverTest do
       assert Resolver.owner_coverage([], nil) == :ok
     end
   end
+
+  describe "parse_pr_url/1" do
+    test "parses a valid PR URL" do
+      assert {:ok, {"T0ha", "t0ha.github.io", 6}} =
+               Resolver.parse_pr_url("https://github.com/T0ha/t0ha.github.io/pull/6")
+    end
+
+    test "tolerates a trailing slash and extra path segments" do
+      assert {:ok, {"a", "b", 7}} = Resolver.parse_pr_url("https://github.com/a/b/pull/7/")
+      assert {:ok, {"a", "b", 7}} = Resolver.parse_pr_url("https://github.com/a/b/pull/7/files")
+    end
+
+    test "rejects non-GitHub and garbage input" do
+      assert :error = Resolver.parse_pr_url("https://gitlab.com/a/b/pull/7")
+      assert :error = Resolver.parse_pr_url("https://github.com/a/b/issues/7")
+      assert :error = Resolver.parse_pr_url("not a url")
+      assert :error = Resolver.parse_pr_url(nil)
+    end
+  end
 end

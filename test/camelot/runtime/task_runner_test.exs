@@ -170,7 +170,7 @@ defmodule Camelot.Runtime.TaskRunnerTest do
              |> length() == 1
     end
 
-    defp build_config(overrides \\ []) do
+    defp build_config(overrides) do
       Map.merge(
         struct(AgentConfig, parser: :raw_text, executable: "noop"),
         Map.new(overrides)
@@ -1075,6 +1075,48 @@ defmodule Camelot.Runtime.TaskRunnerTest do
       assert {:noreply, _reset} = TaskRunner.handle_info({:runner_exit, runner, 1}, state)
 
       assert Ash.get!(Task, sibling.id).state == :paused
+    end
+  end
+
+  describe "handle_info({:runner_exit, ...}) for a keyless OpenCode run" do
+    test "a free-model 429 takes the normal retry path, pausing nothing", %{task: base, user: user} do
+      opencode = agent!("opencode")
+
+      {:ok, task} =
+        Ash.create(Task, %{
+          title: "Keyless task",
+          project_id: base.project_id,
+          creator_id: user.id,
+          agent_id: opencode.id
+        })
+
+      {:ok, task} = Ash.update(task, %{}, action: :begin_work)
+
+      {:ok, session} =
+        Ash.create(Session, %{agent_id: opencode.id, task_id: task.id, user_id: user.id})
+
+      state = %TaskRunner{
+        task_id: task.id,
+        current_session_id: session.id,
+        runner: self(),
+        user_id: user.id,
+        config: build_config(parser: :opencode_jsonl, required_credential_kinds: []),
+        max_retries: 3,
+        retry_count: 0,
+        output_buffer: File.read!("test/fixtures/opencode/rate_limit.jsonl")
+      }
+
+      assert {:noreply, retrying} = TaskRunner.handle_info({:runner_exit, self(), 1}, state)
+
+      assert retrying.runner == nil
+      assert retrying.config
+      refute Ash.get!(Task, task.id).state == :paused
+
+      assert Ash.get!(Session, session.id).error_message =~ "opencode error: APIError (429)"
+
+      assert Credential
+             |> Ash.Query.filter(user_id == ^user.id)
+             |> Ash.read!(authorize?: false) == []
     end
   end
 

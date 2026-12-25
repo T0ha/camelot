@@ -11,8 +11,6 @@ defmodule Camelot.Projects.Changes.SyncGithubIssuesImportTest do
   alias Camelot.Projects.Project
   alias Camelot.Support.StubPullRequestApi
 
-  require Ash.Query
-
   @owner_gh 1001
   @member_gh 1002
   @stranger_gh 1003
@@ -50,13 +48,13 @@ defmodule Camelot.Projects.Changes.SyncGithubIssuesImportTest do
     %{project: project, owner: owner, agent: agent}
   end
 
-  defp test_agent!(prefix, kinds) do
+  defp test_agent!(prefix, kinds, models \\ ["model-a", "model-b"]) do
     Ash.create!(Agent, %{
       slug: "#{prefix}-#{System.unique_integer([:positive])}",
       name: prefix,
       executable: prefix,
       required_credential_kinds: kinds,
-      available_models: ["model-a", "model-b"]
+      available_models: models
     })
   end
 
@@ -209,6 +207,62 @@ defmodule Camelot.Projects.Changes.SyncGithubIssuesImportTest do
       assert {:ok, _task} = import!(project, issue(labels), events_by(@owner_gh, labels))
 
       assert_receive {:remove_issue_label, "acme-org", "widgets", 42, "camelot:invalid-config", _opts}
+    end
+  end
+
+  describe "import_issue/4 — agent inferred from model" do
+    test "picks the one agent offering the model", %{project: project} do
+      other = test_agent!("other", [:generic], ["infer-x"])
+      labels = ["camelot:model:infer-x"]
+
+      assert {:ok, task} = import!(project, issue(labels), events_by(@owner_gh, labels))
+      assert task.agent_id == other.id
+      assert task.next_model == "infer-x"
+    end
+
+    test "an unknown model comments and creates nothing", %{project: project} do
+      labels = ["camelot:model:nobody-has-this"]
+
+      assert {:invalid, [msg]} = import!(project, issue(labels), events_by(@owner_gh, labels))
+      assert msg =~ "No agent offers model"
+      assert_receive {:create_issue_comment, _, _, 42, _body, _opts}
+      assert_receive {:add_issue_labels, _, _, 42, ["camelot:invalid-config"], _opts}
+      assert Ash.read!(Task) == []
+    end
+
+    test "an agent with no models never matches", %{project: project} do
+      test_agent!("empty", [:generic], [])
+      labels = ["camelot:model:nobody-has-this"]
+
+      assert {:invalid, [msg]} = import!(project, issue(labels), events_by(@owner_gh, labels))
+      assert msg =~ "No agent offers model"
+    end
+
+    test "several agents: the one whose credentials are held wins", %{project: project} do
+      held = test_agent!("held", [:generic], ["infer-y"])
+      test_agent!("needy", [:openai_api_key], ["infer-y"])
+      labels = ["camelot:model:infer-y"]
+
+      assert {:ok, task} = import!(project, issue(labels), events_by(@owner_gh, labels))
+      assert task.agent_id == held.id
+    end
+
+    test "several agents all covered is ambiguous", %{project: project} do
+      test_agent!("one", [:generic], ["infer-z"])
+      test_agent!("two", [:generic], ["infer-z"])
+      labels = ["camelot:model:infer-z"]
+
+      assert {:invalid, [msg]} = import!(project, issue(labels), events_by(@owner_gh, labels))
+      assert msg =~ "offered by several agents"
+      assert Ash.read!(Task) == []
+    end
+
+    test "an explicit agent label is never overridden", %{project: project, agent: agent} do
+      test_agent!("other", [:generic], ["infer-w"])
+      labels = ["camelot:agent:#{agent.slug}", "camelot:model:infer-w"]
+
+      assert {:invalid, [msg]} = import!(project, issue(labels), events_by(@owner_gh, labels))
+      assert msg =~ "not available for agent"
     end
   end
 

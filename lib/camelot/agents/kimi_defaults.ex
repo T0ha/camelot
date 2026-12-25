@@ -206,13 +206,8 @@ defmodule Camelot.Agents.KimiDefaults do
   def pr_system_prompt, do: @pr_system_prompt_head <> result_instructions(:pr)
 
   # Kimi has no schema flag, so the result object's shape is spelled out
-  # in the prompt (see `Camelot.Runtime.OutputContract.prompt_shape/1`).
-  defp result_instructions(stage) do
-    "Answer with ONLY a JSON object as your final message — no prose, " <>
-      "no code fences. Its shape is " <>
-      OutputContract.prompt_shape(stage) <>
-      ". " <> OutputContract.decision_guide(stage) <> " Set the fields you are not using to null."
-  end
+  # in the prompt.
+  defp result_instructions(stage), do: OutputContract.bare_object_instructions(stage)
 
   @doc "Slug of the `PromptTemplate` row holding the pr-review system prompt."
   @spec pr_system_prompt_slug() :: String.t()

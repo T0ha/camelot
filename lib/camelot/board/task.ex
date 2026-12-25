@@ -26,6 +26,7 @@ defmodule Camelot.Board.Task do
   alias Camelot.Board.Task.Changes.ApplySkipPlanning
   alias Camelot.Board.Task.Changes.ImplyIgnoreLimits
   alias Camelot.Board.Task.Changes.RejectBlocked
+  alias Camelot.Board.Task.Preparations.BoardSort
   alias Camelot.Board.Task.Validations.DeadlineAfterStart
   alias Camelot.Board.Task.Validations.NotStarted
   alias Camelot.Board.TaskLink
@@ -60,6 +61,19 @@ defmodule Camelot.Board.Task do
   # then has a real branch to build on and does not have to wait for
   # human review to finish.
   @blocking_stages @stages -- [:pr, :done, :cancelled]
+
+  # A queued card in one of these stages whose `start_at` is still in
+  # the future waits in the To Do column (see `Camelot.Board.Column`).
+  @waiting_stages [:todo, :planning, :executing]
+
+  # Board columns other than Done, which is paged on its own.
+  @active_column_stages [:todo, :planning, :executing, :pr]
+
+  @board_sorts [:updated_at, :start, :project, :title, :agent, :model]
+
+  # The largest Done page the `:board` action serves; "Show all" reads
+  # without a page, so it is not capped by this.
+  @board_max_page 250
 
   oban do
     scheduled_actions do
@@ -529,6 +543,40 @@ defmodule Camelot.Board.Task do
       )
     end
 
+    calculate :effective_model, :string, expr(next_model || agent.default_model) do
+      public?(true)
+
+      description(
+        "The model the next run uses: the card's own pick, otherwise " <>
+          "its agent's default. Same rule as " <>
+          "`Camelot.Runtime.TaskRunner.resolve_model/1`, in SQL."
+      )
+    end
+
+    calculate :started_on, :utc_datetime_usec, expr(start_at || inserted_at) do
+      public?(true)
+      description("The pinned start time, otherwise the creation time.")
+    end
+
+    calculate :board_column,
+              :atom,
+              expr(
+                if state == :queued and stage in ^@waiting_stages and
+                     start_at > now() do
+                  :todo
+                else
+                  stage
+                end
+              ) do
+      public?(true)
+      constraints(one_of: @stages)
+
+      description(
+        "The column the card is shown in: `Camelot.Board.Column.stage_for/2` " <>
+          "as a SQL expression."
+      )
+    end
+
     calculate :blocked?, :boolean, expr(blocked_by_blockers? or blocked_by_subtasks?) do
       public?(true)
 
@@ -542,6 +590,54 @@ defmodule Camelot.Board.Task do
 
   actions do
     defaults([:read, :destroy])
+
+    # The kanban board: every filter, the sort and the Done page are
+    # applied by Postgres. A nil filter argument matches every card.
+    read :board do
+      argument(:project_id, :uuid)
+      argument(:agent_id, :uuid)
+      argument(:model, :string)
+      argument(:query, :string)
+
+      # false: the active columns; true: the Done column.
+      argument :done?, :boolean do
+        allow_nil?(false)
+        default(false)
+      end
+
+      argument :sort, :atom do
+        allow_nil?(false)
+        default(:updated_at)
+        constraints(one_of: @board_sorts)
+      end
+
+      argument :dir, :atom do
+        allow_nil?(false)
+        default(:desc)
+        constraints(one_of: [:asc, :desc])
+      end
+
+      pagination(
+        offset?: true,
+        countable: true,
+        required?: false,
+        max_page_size: @board_max_page
+      )
+
+      filter(
+        expr(
+          (is_nil(^arg(:project_id)) or project_id == ^arg(:project_id)) and
+            (is_nil(^arg(:agent_id)) or agent_id == ^arg(:agent_id)) and
+            (is_nil(^arg(:model)) or effective_model == ^arg(:model)) and
+            (is_nil(^arg(:query)) or
+               contains(string_downcase(title), string_downcase(^arg(:query)))) and
+            ((^arg(:done?) and stage == :done) or
+               (not (^arg(:done?)) and stage in ^@active_column_stages))
+        )
+      )
+
+      prepare(BoardSort)
+    end
 
     create :create do
       primary?(true)
@@ -999,6 +1095,25 @@ defmodule Camelot.Board.Task do
   """
   @spec states() :: [atom()]
   def states, do: @states
+
+  @doc """
+  Returns the stages a queued card with a future `start_at` waits in
+  To Do from.
+  """
+  @spec waiting_stages() :: [atom()]
+  def waiting_stages, do: @waiting_stages
+
+  @doc """
+  Returns the sort keys the `:board` read action accepts.
+  """
+  @spec board_sorts() :: [atom()]
+  def board_sorts, do: @board_sorts
+
+  @doc """
+  Returns the largest page the `:board` read action serves.
+  """
+  @spec board_max_page() :: pos_integer()
+  def board_max_page, do: @board_max_page
 
   @doc """
   Returns stages displayed as kanban columns.

@@ -17,6 +17,7 @@ defmodule CamelotWeb.Onboarding do
   """
   alias Camelot.Accounts.Credential
   alias Camelot.Accounts.User
+  alias Camelot.Agents.Agent
   alias Camelot.Board.Task
   alias Camelot.Github.AppConfig
   alias Camelot.Projects.Project
@@ -28,7 +29,9 @@ defmodule CamelotWeb.Onboarding do
   # The step id stays `:claude_token` so PostHog person properties
   # recorded before other agents were offered remain comparable, but
   # any key an agent CLI reads completes it: a Codex or Kimi user has
-  # nothing left to do here.
+  # nothing left to do here. So does an install offering an agent that
+  # needs no key at all (OpenCode's free models): a keyless user can
+  # run tasks without ever adding one.
   @agent_key_kinds [:claude_api_key, :openai_api_key, :kimi_api_key]
 
   @doc """
@@ -80,7 +83,7 @@ defmodule CamelotWeb.Onboarding do
   defp recheck({step, false}, user), do: {step, done?(step, user)}
 
   defp done?(:github, user), do: github_connected?(user)
-  defp done?(:claude_token, user), do: agent_key?(user)
+  defp done?(:claude_token, user), do: agent_key?(user) or keyless_agent?()
   defp done?(:project, user), do: project?(user)
   defp done?(:task, user), do: task?(user)
 
@@ -112,6 +115,16 @@ defmodule CamelotWeb.Onboarding do
   defp agent_key?(%User{id: user_id}) do
     Credential
     |> Ash.Query.filter(user_id == ^user_id and kind in @agent_key_kinds)
+    |> Ash.exists?()
+  end
+
+  # Counted in SQL rather than on the loaded rows: loading drops kinds
+  # the app no longer knows (see `Camelot.Agents.CredentialKinds`), so
+  # an agent whose only kind was retired would otherwise read as
+  # keyless.
+  defp keyless_agent? do
+    Agent
+    |> Ash.Query.filter(fragment("cardinality(?) = 0", required_credential_kinds))
     |> Ash.exists?()
   end
 

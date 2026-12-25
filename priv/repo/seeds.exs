@@ -15,6 +15,7 @@ alias Camelot.Agents.AntigravityDefaults
 alias Camelot.Agents.ClaudeCodeDefaults
 alias Camelot.Agents.CodexDefaults
 alias Camelot.Agents.KimiDefaults
+alias Camelot.Agents.OpenCodeDefaults
 alias Camelot.Prompts.PromptTemplate
 
 existing_templates = Ash.read!(Agent)
@@ -140,6 +141,31 @@ kimi_attrs = %{
   max_retries: 3
 }
 
+# OpenCode runs keyless free models under `opencode run --standalone
+# --format json`, with the read-only `camelot-plan` agent for planning
+# and the stage system prompt prepended to the (positional) prompt —
+# see `Camelot.Agents.OpenCodeDefaults`.
+opencode_attrs = %{
+  name: "OpenCode",
+  executable: OpenCodeDefaults.executable(),
+  base_args: OpenCodeDefaults.base_args(),
+  prompt_flag: OpenCodeDefaults.prompt_flag(),
+  model_flag: OpenCodeDefaults.model_flag(),
+  available_models: OpenCodeDefaults.available_models(),
+  default_model: OpenCodeDefaults.default_model(),
+  models_probe: OpenCodeDefaults.models_probe(),
+  tools_separator: ",",
+  permission_args_by_stage: OpenCodeDefaults.permission_args_by_stage(),
+  system_prompt_by_stage: OpenCodeDefaults.system_prompt_by_stage(),
+  output_schema_by_stage: OpenCodeDefaults.output_schema_by_stage(),
+  env_vars: OpenCodeDefaults.env_vars(),
+  parser: OpenCodeDefaults.parser(),
+  runner_image: OpenCodeDefaults.runner_image(),
+  required_credential_kinds: OpenCodeDefaults.required_credential_kinds(),
+  base_retry_delay_ms: 5_000,
+  max_retries: 3
+}
+
 case Enum.find(existing_templates, &(&1.slug == "antigravity")) do
   nil ->
     Ash.create!(Agent, Map.put(antigravity_attrs, :slug, "antigravity"))
@@ -154,6 +180,14 @@ case Enum.find(existing_templates, &(&1.slug == "kimi")) do
 
   template ->
     Ash.update!(template, kimi_attrs)
+end
+
+case Enum.find(existing_templates, &(&1.slug == "opencode")) do
+  nil ->
+    Ash.create!(Agent, Map.put(opencode_attrs, :slug, "opencode"))
+
+  template ->
+    Ash.update!(template, opencode_attrs)
 end
 
 existing = Ash.read!(PromptTemplate)
@@ -171,6 +205,24 @@ for {slug, name, body} <- kimi_system_prompts,
     name: name,
     body: body,
     description: "Prepended to the prompt — Kimi Code has no --append-system-prompt flag."
+  })
+end
+
+opencode_system_prompts = [
+  {OpenCodeDefaults.planning_system_prompt_slug(), "OpenCode Planning System Prompt",
+   OpenCodeDefaults.planning_system_prompt()},
+  {OpenCodeDefaults.execution_system_prompt_slug(), "OpenCode Execution System Prompt",
+   OpenCodeDefaults.execution_system_prompt()},
+  {OpenCodeDefaults.pr_system_prompt_slug(), "OpenCode PR Review System Prompt", OpenCodeDefaults.pr_system_prompt()}
+]
+
+for {slug, name, body} <- opencode_system_prompts,
+    !Enum.any?(existing, &(&1.slug == slug and is_nil(&1.project_id) and is_nil(&1.user_id))) do
+  Ash.create!(PromptTemplate, %{
+    slug: slug,
+    name: name,
+    body: body,
+    description: "Prepended to the prompt — OpenCode has no system-prompt flag."
   })
 end
 

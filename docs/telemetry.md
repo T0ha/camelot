@@ -129,7 +129,9 @@ person-property filter with no joins.
 The `claude_token` step keeps its id (and `has_claude_token` its name)
 so cohorts stay comparable over time, but since 2026-12 it is labelled
 "Add an agent key" and any `claude_api_key`, `openai_api_key` or
-`kimi_api_key` credential completes it. The guide renders its own key
+`kimi_api_key` credential completes it. So does an install offering an agent
+that needs no key (the seeded `opencode` agent, on free models), in which
+case the step is done for every user. The guide renders its own key
 form for the step: `credential_form_viewed` is captured with each guide
 impression while the step is outstanding, and `credential_add_failed`
 when the create action rejects a submit — with the kind and the failed

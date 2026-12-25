@@ -1,6 +1,11 @@
 <.shell tree={@tree} current={@current}>
   <h1>🏰 Camelot AI documentation</h1>
-  <p>Guides and references for deploying and running 🏰 Camelot AI.</p>
+  <p>
+    🏰 Camelot AI is an open-source agent harness that runs Claude Code, Codex,
+    Kimi Code, Antigravity and OpenCode on your GitHub issues, each in its own container.
+    It schedules runs around your subscription limits, and no code is written
+    until you approve the plan. Nothing merges without your review.
+  </p>
 
   <div :for={category <- @tree.children}>
     <h2>{category.label}</h2>
