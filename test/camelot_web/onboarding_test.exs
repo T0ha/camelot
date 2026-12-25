@@ -5,13 +5,18 @@ defmodule CamelotWeb.OnboardingTest do
   use Camelot.DataCase, async: false
 
   alias Camelot.Accounts.Credential
+  alias Camelot.Agents.Agent
   alias Camelot.Board.Task
   alias Camelot.Projects.Project
   alias CamelotWeb.Onboarding
   alias CamelotWeb.Onboarding.Status
 
+  # Most tests here model an install with only keyed agents; the
+  # seeded keyless `opencode` row would otherwise complete
+  # `:claude_token` for everyone. See "a keyless agent" below.
   setup do
     stub_github_app()
+    Ash.destroy!(agent!("opencode"))
 
     %{user: user!()}
   end
@@ -91,6 +96,30 @@ defmodule CamelotWeb.OnboardingTest do
         Credential,
         %{kind: :generic, value: "not-an-agent-key", user_id: user.id}
       )
+
+      refute Onboarding.status(user).steps[:claude_token]
+    end
+
+    test "a keyless agent completes claude_token with no key at all", %{user: user} do
+      refute Onboarding.status(user).steps[:claude_token]
+
+      Ash.create!(Agent, %{
+        slug: "opencode",
+        name: "OpenCode",
+        executable: "opencode",
+        required_credential_kinds: []
+      })
+
+      assert Onboarding.status(user).steps[:claude_token]
+    end
+
+    test "an agent that needs a key does not", %{user: user} do
+      Ash.create!(Agent, %{
+        slug: "keyed-#{System.unique_integer([:positive])}",
+        name: "Keyed",
+        executable: "keyed",
+        required_credential_kinds: [:claude_api_key]
+      })
 
       refute Onboarding.status(user).steps[:claude_token]
     end

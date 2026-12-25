@@ -10,11 +10,12 @@ defmodule CamelotWeb.DocsController do
   alias CamelotWeb.Layouts
 
   @index_description "Camelot AI is an open-source agent harness that runs " <>
-                       "Claude Code, Codex, Kimi Code and Antigravity on your " <>
-                       "GitHub issues, each in its own container."
+                       "Claude Code, Codex, Kimi Code, Antigravity and " <>
+                       "OpenCode on your GitHub issues, each in its own " <>
+                       "container."
 
   @llms_summary "Camelot AI runs coding agents (Claude Code, Kimi Code, " <>
-                  "Codex) on your GitHub issues behind a plan-approval gate, " <>
+                  "Codex, Antigravity, OpenCode) on your GitHub issues behind a plan-approval gate, " <>
                   "self-hosted or in the Cloud."
 
   @spec index(Plug.Conn.t(), map()) :: Plug.Conn.t()

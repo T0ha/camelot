@@ -14,6 +14,7 @@ defmodule Camelot.Runtime.AgentConfigTest do
   alias Camelot.Agents.ClaudeCodeDefaults
   alias Camelot.Agents.CodexDefaults
   alias Camelot.Agents.KimiDefaults
+  alias Camelot.Agents.OpenCodeDefaults
   alias Camelot.Projects.Project
   alias Camelot.Prompts.PromptTemplate
   alias Camelot.Runtime.AgentConfig
@@ -254,6 +255,102 @@ defmodule Camelot.Runtime.AgentConfigTest do
 
     test "the agent env reaches the port", ctx do
       assert {~c"KIMI_CODE_TRUST_WORKSPACE", ~c"1"} in AgentConfig.env_for_port(ctx.kimi)
+    end
+  end
+
+  describe "build_cli_args/5 — opencode" do
+    setup do
+      %{opencode: build_config("opencode")}
+    end
+
+    test "planning selects the read-only agent and a positional prompt", ctx do
+      args =
+        AgentConfig.build_cli_args(
+          ctx.opencode,
+          "plan it",
+          ["Read"],
+          :planning,
+          "opencode/deepseek-v4.1-flash-free"
+        )
+
+      assert args ==
+               ["run", "--standalone", "--format", "json"] ++
+                 ["--agent", "camelot-plan"] ++
+                 ["--model", "opencode/deepseek-v4.1-flash-free"] ++
+                 ["{{prompt:opencode_planning_system_prompt}}\n\nplan it"]
+
+      refute "--auto" in args
+    end
+
+    test "executing and pr auto-approve under the default agent", ctx do
+      for stage <- [:executing, :pr] do
+        args = AgentConfig.build_cli_args(ctx.opencode, "do it", [], stage, nil)
+
+        assert Enum.take(args, 5) == OpenCodeDefaults.base_args() ++ ["--auto"]
+        refute "--agent" in args
+        refute "--model" in args
+      end
+    end
+
+    test "rendered system prompts are prepended to the prompt", ctx do
+      config = AgentConfig.render_system_prompts(ctx.opencode, nil, nil)
+
+      for {stage, prompt} <- [
+            planning: OpenCodeDefaults.planning_system_prompt(),
+            executing: OpenCodeDefaults.execution_system_prompt(),
+            pr: OpenCodeDefaults.pr_system_prompt()
+          ] do
+        args = AgentConfig.build_cli_args(config, "do it", [], stage, nil)
+
+        assert List.last(args) == prompt <> "\n\ndo it"
+      end
+    end
+
+    test "no stage writes a schema file", ctx do
+      assert is_nil(AgentConfig.output_schema(ctx.opencode, :planning))
+    end
+
+    test "needs no credential", ctx do
+      assert ctx.opencode.required_credential_kinds == []
+    end
+
+    test "the managed-config env reaches the port", ctx do
+      env = AgentConfig.env_for_port(ctx.opencode)
+
+      assert {~c"OPENCODE_CONFIG_DIR", ~c"/opt/agent-cli/opencode"} in env
+      assert {~c"OPENCODE_DISABLE_PROJECT_CONFIG", ~c"1"} in env
+    end
+
+    test "every stage falls back to its literal default and logs" do
+      config = %AgentConfig{
+        executable: "opencode",
+        parser: :opencode_jsonl,
+        system_prompt_by_stage: OpenCodeDefaults.system_prompt_by_stage()
+      }
+
+      PromptTemplate
+      |> Ash.Query.filter(
+        slug in [
+          ^OpenCodeDefaults.planning_system_prompt_slug(),
+          ^OpenCodeDefaults.execution_system_prompt_slug(),
+          ^OpenCodeDefaults.pr_system_prompt_slug()
+        ] and is_nil(project_id) and is_nil(user_id)
+      )
+      |> Ash.read!()
+      |> Enum.each(&Ash.destroy!/1)
+
+      {rendered, log} =
+        with_log(fn -> AgentConfig.render_system_prompts(config, nil, nil) end)
+
+      assert rendered.system_prompt_by_stage == %{
+               "planning" => OpenCodeDefaults.planning_system_prompt(),
+               "executing" => OpenCodeDefaults.execution_system_prompt(),
+               "pr" => OpenCodeDefaults.pr_system_prompt()
+             }
+
+      assert log =~ "Missing PromptTemplate opencode_planning_system_prompt"
+      assert log =~ "Missing PromptTemplate opencode_execution_system_prompt"
+      assert log =~ "Missing PromptTemplate opencode_pr_system_prompt"
     end
   end
 
