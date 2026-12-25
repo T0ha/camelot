@@ -445,6 +445,37 @@ defmodule CamelotWeb.ProjectLiveTest do
     end
   end
 
+  describe "delete" do
+    test "archives the project instead of hard-deleting it", %{
+      conn: conn,
+      user: user
+    } do
+      {:ok, project} =
+        Ash.create(
+          Project,
+          %{
+            name: "delete-#{System.unique_integer()}",
+            path: "/tmp/delete"
+          },
+          actor: user
+        )
+
+      {:ok, view, _html} = live(conn, ~p"/projects")
+
+      html =
+        view
+        |> element("#delete-project-#{project.id}")
+        |> render_click()
+
+      assert html =~ "Project deleted"
+
+      reloaded = Ash.get!(Project, project.id)
+      assert reloaded.status == :archived
+      refute html =~ project.name
+      refute html =~ "archived"
+    end
+  end
+
   describe "scoping" do
     test "non-admin sees only memberships", %{conn: conn, user: user} do
       {:ok, _mine} =

@@ -94,12 +94,22 @@ defmodule CamelotWeb.ProjectLive.Index do
   @impl true
   def handle_event("delete", %{"id" => id}, socket) do
     project = Ash.get!(Project, id)
-    Ash.destroy!(project)
 
-    {:noreply,
-     socket
-     |> put_flash(:info, "Project deleted")
-     |> load_projects()}
+    case Ash.update(project, %{}, action: :archive) do
+      {:ok, _project} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Project deleted")
+         |> load_projects()}
+
+      {:error, error} ->
+        Logger.error("Failed to archive project",
+          project_id: id,
+          reason: inspect(error)
+        )
+
+        {:noreply, put_flash(socket, :error, "Couldn't delete project")}
+    end
   end
 
   def handle_event("validate", %{"project" => raw_params} = params, socket) do
@@ -210,6 +220,7 @@ defmodule CamelotWeb.ProjectLive.Index do
         socket.assigns.see_all,
         &Scope.scope_projects/2
       )
+      |> Scope.active_projects()
       |> Ash.read!()
 
     assign(socket, projects: projects)
@@ -832,6 +843,7 @@ defmodule CamelotWeb.ProjectLive.Index do
           </:action>
           <:action :let={project}>
             <.link
+              id={"delete-project-#{project.id}"}
               phx-click={JS.push("delete", value: %{id: project.id})}
               data-confirm="Are you sure?"
             >

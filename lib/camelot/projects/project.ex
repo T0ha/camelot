@@ -176,7 +176,7 @@ defmodule Camelot.Projects.Project do
   end
 
   actions do
-    defaults([:read, :destroy])
+    defaults([:read])
 
     create :create do
       primary?(true)
@@ -230,6 +230,11 @@ defmodule Camelot.Projects.Project do
     end
 
     update :archive do
+      description(
+        "Soft-deletes the project by archiving it. Used for project " <>
+          "deletion so related rows such as memberships remain intact."
+      )
+
       change(set_attribute(:status, :archived))
     end
 
