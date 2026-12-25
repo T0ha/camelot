@@ -18,32 +18,13 @@ alias Camelot.Agents.KimiDefaults
 alias Camelot.Agents.OpenCodeDefaults
 alias Camelot.Prompts.PromptTemplate
 
-pr_url_pattern = "https://github\\.com/[^\\s]+/pull/(\\d+)"
-
-question_phrases = [
-  "could you",
-  "can you",
-  "please provide",
-  "please clarify",
-  "please specify",
-  "what would",
-  "which approach",
-  "do you want",
-  "would you like",
-  "waiting for",
-  "need more information",
-  "let me know"
-]
-
 existing_templates = Ash.read!(Agent)
 
-# Planning delivers a machine-readable decision via the CLI's
+# Every stage ends with a machine-readable result object via the CLI's
 # `--json-schema` structured-output contract (see
-# `Camelot.Agents.ClaudeCodeDefaults` and
-# docs/planning-output-contract.md). The runner's Claude Code
-# (ToolSearch build) does NOT expose ExitPlanMode in the headless tool
-# registry, so the plan/question can't be recovered from a tool denial;
-# instead the agent emits it via the injected `StructuredOutput` tool.
+# `Camelot.Runtime.OutputContract` and docs/agent-output-contract.md).
+# The agent emits it through the injected `StructuredOutput` tool;
+# Camelot never parses its prose.
 claude_code_available_models = [
   "claude-opus-5",
   "claude-sonnet-5",
@@ -65,8 +46,6 @@ claude_code_attrs = %{
   internal_tools: ["EnterPlanMode", "ExitPlanMode"],
   env_vars: %{"CLAUDECODE" => "false"},
   parser: :claude_code_json,
-  pr_url_pattern: pr_url_pattern,
-  question_phrases: question_phrases,
   required_credential_kinds: ClaudeCodeDefaults.required_credential_kinds(),
   base_retry_delay_ms: 5_000,
   max_retries: 3
@@ -103,8 +82,6 @@ codex_attrs = %{
   system_prompt_by_stage: CodexDefaults.system_prompt_by_stage(),
   output_schema_by_stage: CodexDefaults.output_schema_by_stage(),
   parser: CodexDefaults.parser(),
-  pr_url_pattern: pr_url_pattern,
-  question_phrases: CodexDefaults.question_phrases(),
   runner_image: CodexDefaults.runner_image(),
   required_credential_kinds: CodexDefaults.required_credential_kinds(),
   base_retry_delay_ms: 5_000,
@@ -135,8 +112,6 @@ antigravity_attrs = %{
   permission_args_by_stage: AntigravityDefaults.permission_args_by_stage(),
   system_prompt_by_stage: AntigravityDefaults.system_prompt_by_stage(),
   parser: AntigravityDefaults.parser(),
-  pr_url_pattern: pr_url_pattern,
-  question_phrases: AntigravityDefaults.question_phrases(),
   runner_image: AntigravityDefaults.runner_image(),
   required_credential_kinds: AntigravityDefaults.required_credential_kinds(),
   base_retry_delay_ms: 5_000,
@@ -160,8 +135,6 @@ kimi_attrs = %{
   output_schema_by_stage: KimiDefaults.output_schema_by_stage(),
   env_vars: KimiDefaults.env_vars(),
   parser: KimiDefaults.parser(),
-  pr_url_pattern: pr_url_pattern,
-  question_phrases: KimiDefaults.question_phrases(),
   runner_image: KimiDefaults.runner_image(),
   required_credential_kinds: KimiDefaults.required_credential_kinds(),
   base_retry_delay_ms: 5_000,
@@ -187,8 +160,6 @@ opencode_attrs = %{
   output_schema_by_stage: OpenCodeDefaults.output_schema_by_stage(),
   env_vars: OpenCodeDefaults.env_vars(),
   parser: OpenCodeDefaults.parser(),
-  pr_url_pattern: pr_url_pattern,
-  question_phrases: OpenCodeDefaults.question_phrases(),
   runner_image: OpenCodeDefaults.runner_image(),
   required_credential_kinds: OpenCodeDefaults.required_credential_kinds(),
   base_retry_delay_ms: 5_000,

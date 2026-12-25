@@ -20,7 +20,7 @@ defmodule Camelot.Runtime.OpenCodeOutputParserTest do
       assert {:ok, parsed} = parse(fixture("text"))
 
       assert parsed.result_text == "hello"
-      assert parsed.assistant_texts == ["hello"]
+      refute Map.has_key?(parsed, :assistant_texts)
       assert parsed.cost_usd == 0.0
       assert parsed.num_turns == 1
       assert parsed.structured == nil
@@ -60,7 +60,6 @@ defmodule Camelot.Runtime.OpenCodeOutputParserTest do
       assert {:ok, parsed} = parse(fixture("tool_use"))
 
       assert parsed.result_text =~ "Permission denied"
-      assert parsed.assistant_texts == [parsed.result_text]
       refute parsed.result_text =~ "\"tool\""
     end
 
@@ -74,18 +73,17 @@ defmodule Camelot.Runtime.OpenCodeOutputParserTest do
       assert_in_delta cost, 0.5125, 1.0e-9
     end
 
-    test "keeps every assistant turn in order and answers with the last" do
+    test "answers with the last assistant turn" do
       buffer = Enum.join([text("Looking at the repo.", "p1"), text("All done.", "p2")], "\n")
 
       assert {:ok, parsed} = parse(buffer)
-      assert parsed.assistant_texts == ["Looking at the repo.", "All done."]
       assert parsed.result_text == "All done."
     end
 
     test "a text part streamed twice counts once, as its final version" do
       buffer = Enum.join([text("Draft", "p1"), text("Draft, finished.", "p1")], "\n")
 
-      assert {:ok, %{assistant_texts: ["Draft, finished."]}} = parse(buffer)
+      assert {:ok, %{result_text: "Draft, finished."}} = parse(buffer)
     end
   end
 
@@ -107,6 +105,28 @@ defmodule Camelot.Runtime.OpenCodeOutputParserTest do
 
     test "leaves prose without a decision unstructured" do
       assert {:ok, %{structured: nil}} = parse(text(~s(Here is {"foo": 1})))
+    end
+  end
+
+  describe "an executing run" do
+    test "surfaces the pr result object as structured" do
+      object = %{
+        "decision" => "pr",
+        "pr_url" => "https://github.com/acme/app/pull/7",
+        "summary" => "Fixed it.",
+        "questions" => nil,
+        "reason" => nil
+      }
+
+      buffer = Enum.join([text("Opening the PR.", "p1"), text(Jason.encode!(object), "p2")], "\n")
+
+      assert {:ok, %{structured: ^object}} = parse(buffer)
+    end
+
+    test "never reads a PR URL out of prose" do
+      prose = "Opened https://github.com/acme/app/pull/7 for you."
+
+      assert {:ok, %{structured: nil, result_text: ^prose}} = parse(text(prose))
     end
   end
 
@@ -158,7 +178,7 @@ defmodule Camelot.Runtime.OpenCodeOutputParserTest do
     end
 
     test "a run with steps but no text has an empty result" do
-      assert {:ok, %{result_text: "", assistant_texts: [], num_turns: 1}} =
+      assert {:ok, %{result_text: "", structured: nil, num_turns: 1}} =
                parse(step_finish(0, %{"input" => 1, "output" => 0}))
     end
   end

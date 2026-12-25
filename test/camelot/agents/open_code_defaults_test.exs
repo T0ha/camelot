@@ -2,6 +2,7 @@ defmodule Camelot.Agents.OpenCodeDefaultsTest do
   use ExUnit.Case, async: true
 
   alias Camelot.Agents.OpenCodeDefaults
+  alias Camelot.Runtime.OutputContract
 
   @managed_config Path.join(File.cwd!(), "runner-images/opencode/opencode.json")
 
@@ -41,6 +42,17 @@ defmodule Camelot.Agents.OpenCodeDefaultsTest do
       assert prompt =~ ~s("plan")
       assert prompt =~ ~s("questions")
       assert prompt =~ "no code fences"
+    end
+
+    test "every stage prompt spells out its result object" do
+      for {stage, prompt} <- [
+            planning: OpenCodeDefaults.planning_system_prompt(),
+            executing: OpenCodeDefaults.execution_system_prompt(),
+            pr: OpenCodeDefaults.pr_system_prompt()
+          ] do
+        assert prompt =~ OutputContract.prompt_shape(stage)
+        refute prompt =~ "last line"
+      end
     end
   end
 

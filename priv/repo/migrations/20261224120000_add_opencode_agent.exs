@@ -24,6 +24,12 @@ defmodule Camelot.Repo.Migrations.AddOpenCodeAgent do
   column is plain text, constrained only in Ash. The agent requires
   no credential kind at all.
 
+  It writes no `pr_url_pattern` or `question_phrases`:
+  `20261211133058_drop_agent_prose_parsing_columns.exs` drops both, and
+  may already have run when this does. The prompts it writes are moved
+  onto the result-object contract by
+  `20261225120000_opencode_output_contract.exs`.
+
   `up/0` and `down/0` delegate to `seed/1` and `unseed/1`, which take
   the repo explicitly so a sandboxed test can run them.
   """
@@ -63,23 +69,6 @@ defmodule Camelot.Repo.Migrations.AddOpenCodeAgent do
     "OPENCODE_DISABLE_PROJECT_CONFIG" => "1",
     "OPENCODE_DISABLE_AUTOUPDATE" => "1"
   }
-
-  @question_phrases [
-    "could you",
-    "can you",
-    "please provide",
-    "please clarify",
-    "please specify",
-    "what would",
-    "which approach",
-    "do you want",
-    "would you like",
-    "waiting for",
-    "need more information",
-    "let me know"
-  ]
-
-  @pr_url_pattern "https://github\\.com/[^\\s]+/pull/(\\d+)"
 
   @runner_image "ghcr.io/t0ha/camelot-runner-opencode:latest"
 
@@ -146,16 +135,15 @@ defmodule Camelot.Repo.Migrations.AddOpenCodeAgent do
         available_models, default_model, models_probe, tools_separator,
         permission_args_by_stage, system_prompt_by_stage,
         output_schema_by_stage, internal_tools, env_vars, parser,
-        pr_url_pattern, question_phrases, base_retry_delay_ms,
-        max_retries, runner_image, required_credential_kinds
+        base_retry_delay_ms, max_retries, runner_image,
+        required_credential_kinds
       )
       VALUES (
         'opencode', 'OpenCode', 'opencode', $1::text[], NULL, '--model',
         $2::text[], $3, '{}'::jsonb, ',',
         $4::text::jsonb, $5::text::jsonb,
         '{}'::jsonb, ARRAY[]::text[], $6::text::jsonb, 'opencode_jsonl',
-        $7, $8::text[], 5000,
-        3, $9, ARRAY[]::text[]
+        5000, 3, $7, ARRAY[]::text[]
       )
       ON CONFLICT (slug) DO NOTHING
       """,
@@ -166,8 +154,6 @@ defmodule Camelot.Repo.Migrations.AddOpenCodeAgent do
         Jason.encode!(@permission_args),
         Jason.encode!(@system_prompts),
         Jason.encode!(@env_vars),
-        @pr_url_pattern,
-        @question_phrases,
         @runner_image
       ]
     )
