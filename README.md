@@ -20,8 +20,8 @@
   <a href="https://trendshift.io/repositories/27720?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-27720" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/27720/daily?language=Elixir" alt="T0ha%2Fcamelot | Trendshift" width="250" height="55"/></a>
 </p>
 
-🏰 Camelot AI is an open-source agent harness that runs Claude Code, Codex, Kimi Code and
-Antigravity on your GitHub issues, each in its own container. It schedules runs around
+🏰 Camelot AI is an open-source agent harness that runs Claude Code, Codex, Kimi Code,
+Antigravity and OpenCode on your GitHub issues, each in its own container. It schedules runs around
 your subscription limits, and no code is written until you approve the plan. Nothing
 merges without your review.
 
@@ -45,7 +45,7 @@ same code.
 ## Features
 
 - **Kanban board** — 6-stage workflow: todo, planning, executing, pr, done, cancelled. Set priorities, track state at a glance.
-- **Multi-agent coordination** — Run Claude Code, Kimi Code, Codex and Antigravity agents in parallel across projects. Priority-based task dispatch.
+- **Multi-agent coordination** — Run Claude Code, Kimi Code, Codex, Antigravity and OpenCode agents in parallel across projects. Priority-based task dispatch.
 - **Human-in-the-loop** — Agents propose plans before writing code. You approve before anything ships. No surprise commits.
 - **GitHub-native** — Sync issues as tasks, track PRs, monitor CI checks. Tasks auto-complete when PRs merge.
 - **Customizable prompts** — Per-project prompt templates with `{{variable}}` interpolation. Tune agent behavior to match your conventions.
@@ -76,7 +76,7 @@ same code.
 - An SSH key is auto-provisioned per user; a GitHub App is optional and
   admin-configured for PR/issue polling — see
   [`docs/self-hosting/github-app.md`](docs/self-hosting/github-app.md)
-- At least one agent CLI installed: [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Kimi Code](https://docs.camelotai.tech/agents/kimi-code), [Codex](https://github.com/openai/codex) or [Google Antigravity](docs/agents/antigravity.md) (`agy`)
+- At least one agent CLI installed: [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Kimi Code](https://docs.camelotai.tech/agents/kimi-code), [Codex](https://github.com/openai/codex), [Google Antigravity](docs/agents/antigravity.md) (`agy`) or [OpenCode](docs/agents/opencode.md) (`opencode`, no API key needed: runs free models)
 
 ### Installation
 
@@ -102,7 +102,7 @@ Visit [`localhost:4000`](http://localhost:4000).
 
 1. Sign in with a magic link sent to your email
 2. Create a project pointing to a local git repository
-3. Create a task, pick a CLI Agent (Claude Code, Kimi Code, Codex or Antigravity) from the
+3. Create a task, pick a CLI Agent (Claude Code, Kimi Code, Codex, Antigravity or OpenCode) from the
    dropdown, and watch it flow through the board
 
 See [Get Started](https://docs.camelotai.tech/cloud/get-started) (source:
@@ -158,7 +158,7 @@ Projects ────────┤
 ```
 
 - **Projects** map to local git repositories with optional GitHub integration
-- **Agent CLI** configs wrap a CLI tool (Claude Code, Kimi Code, Codex or Antigravity) — executable, args, parser, runner image — configured once (admin-only) and picked per task
+- **Agent CLI** configs wrap a CLI tool (Claude Code, Kimi Code, Codex, Antigravity or OpenCode) — executable, args, parser, runner image — configured once (admin-only) and picked per task
 - **Tasks** pick a fixed Agent CLI at creation and flow through a state machine: draft → todo → planning → executing → pr → done
 - **Sessions** record each execution of a task, driven by a `TaskRunner` process, with full output logs
 - **Prompt Templates** are customizable per-project with variable interpolation
@@ -194,6 +194,7 @@ Run `docker compose up` to deploy with the included `Dockerfile` and
 - [x] Claude Code and Codex agent support
 - [x] Kimi Code agent support
 - [x] Google Antigravity agent support
+- [x] OpenCode agent support (keyless free models)
 - [x] Usage-aware scheduling (weekly / monthly caps, run windows)
 - [x] GitHub issue sync and PR tracking
 - [x] Prompt template customization

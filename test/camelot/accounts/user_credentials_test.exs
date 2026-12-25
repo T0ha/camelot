@@ -87,6 +87,14 @@ defmodule Camelot.Accounts.UserCredentialsTest do
       assert UserCredentials.covered?(held, agent!("claude_code"))
       refute UserCredentials.covered?(held, agent!("codex"))
     end
+
+    test "a user holding no credentials is covered for the seeded OpenCode", ctx do
+      held = UserCredentials.held_kinds(ctx.user)
+
+      assert held == MapSet.new()
+      assert UserCredentials.covered?(held, agent!("opencode"))
+      assert UserCredentials.missing_kinds(held, agent!("opencode")) == []
+    end
   end
 
   defp requiring(kinds), do: struct(Agent, required_credential_kinds: kinds)

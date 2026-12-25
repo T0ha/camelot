@@ -237,6 +237,24 @@ defmodule Camelot.Runtime.UsageLimitTest do
     end
   end
 
+  describe "opencode_jsonl" do
+    # Keyless free models have no credential row to pause, so a free-tier
+    # 429 goes through the normal task retry path instead.
+    test "a free-model rate limit is never a credential pause" do
+      buffer = File.read!("test/fixtures/opencode/rate_limit.jsonl")
+      parsed = Camelot.Runtime.OutputParser.parse(:opencode_jsonl, buffer)
+
+      assert {:error, "opencode error: APIError (429): " <> _rest} = parsed
+      assert UsageLimit.detect(:opencode_jsonl, parsed, buffer, @now) == :none
+    end
+
+    test "neither is any other opencode error" do
+      parsed = {:error, "opencode error: You have hit your usage limit"}
+
+      assert UsageLimit.detect(:opencode_jsonl, parsed, "", @now) == :none
+    end
+  end
+
   test "an unrecognised parser is never a pause" do
     assert UsageLimit.detect(:raw_text, {:error, "boom"}, "", @now) == :none
   end
