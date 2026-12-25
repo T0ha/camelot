@@ -471,8 +471,8 @@ defmodule CamelotWeb.ProjectLiveTest do
 
       reloaded = Ash.get!(Project, project.id)
       assert reloaded.status == :archived
-      assert html =~ project.name
-      assert html =~ "archived"
+      refute html =~ project.name
+      refute html =~ "archived"
     end
   end
 

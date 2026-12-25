@@ -220,6 +220,7 @@ defmodule CamelotWeb.ProjectLive.Index do
         socket.assigns.see_all,
         &Scope.scope_projects/2
       )
+      |> Scope.active_projects()
       |> Ash.read!()
 
     assign(socket, projects: projects)
