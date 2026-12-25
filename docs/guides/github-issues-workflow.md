@@ -29,7 +29,7 @@ Here is what happens at each step:
 | Label | Who sets it | Meaning |
 |---|---|---|
 | `camelot` | a project member | Import this issue as a task. |
-| `camelot:agent:<slug>` | a project member | Run with this Agent CLI (its `slug` on `/agents`). If it's missing, the first agent by slug is used. |
+| `camelot:agent:<slug>` | a project member | Run with this Agent CLI (its `slug` on `/agents`). If it's missing, Camelot picks the agent that offers the `camelot:model:` model (the one whose credentials you hold, if several do); with no model label either, the first agent by slug is used. |
 | `camelot:model:<id>` | a project member | Pin the task's model. It must be one the agent offers the project owner. |
 | `camelot:skip-plan` | a project member | Use the issue body as the plan and start in execution. |
 | `camelot:approved` | a project member | Approve the pending plan, the same as `/approve`. |
@@ -44,7 +44,10 @@ the board instead.
 
 When the labels can't be resolved, Camelot creates no task. The agent
 slug may be unknown, the agent may not offer that model to the project
-owner, or the owner may lack the agent's credentials. In each case
+owner, or the owner may lack the agent's credentials. Without an agent label,
+it is also invalid when no agent offers the `camelot:model:` model, or
+several agents offer it and the owner holds credentials for none or
+more than one of them. In each case
 Camelot comments once, listing the valid agent slugs or model ids, and
 adds `camelot:invalid-config`. Fix the labels, or add the credentials,
 and the next import picks the issue up and removes
@@ -131,11 +134,21 @@ Camelot with this GitHub account and have any role on the project. The
 | Authors an issue with `camelot:skip-plan` | plan skipped | planned anyway, until an **owner** 👍s the issue |
 | Comments | change request, or `/approve` | ignored, until an **owner** 👍s that comment |
 | 👍 on the plan comment | approves | ignored |
+| An **owner** 👍s an issue | the labels added before the 👍 count as the owner's | — |
 
 When an owner 👍s a stranger's comment, Camelot treats it as an
 ordinary change request. A stranger's `/approve` never counts as an
 approval, even with an owner's 👍. If a comment is edited after the
 👍, the 👍 no longer counts.
+
+An owner's 👍 on an issue approves the issue as it was at that
+moment, labels included. This is how you approve an issue opened by a
+bot, for example a recurring card's agent using the GitHub App
+token: Camelot imports nothing before the 👍, and afterwards counts
+`camelot`, `camelot:agent:<slug>`, `camelot:model:<id>` and
+`camelot:skip-plan` if they were added at or before the 👍. A label a
+stranger adds after the 👍 does not count. If several owners 👍 the
+issue, the latest 👍 counts.
 
 ## Caveats
 
@@ -143,8 +156,10 @@ approval, even with an owner's 👍. If a comment is edited after the
   take a few minutes to appear as a task. Plan approval, change
   requests and merge handling are checked about every 2 minutes.
 - **Stranger-authored issues**: an owner's 👍 on an issue is **not**
-  voided by later edits. Vouch for the issue only once its text is
-  final.
+  voided by later edits of the issue body, because the GitHub REST API
+  cannot tell a body edit from a label change. The same holds for the
+  labels it vouches for: the body Camelot imports is whatever it is at
+  import time. Vouch only for a final issue.
 
 ## For self-hosters
 

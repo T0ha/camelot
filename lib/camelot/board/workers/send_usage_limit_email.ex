@@ -36,7 +36,7 @@ defmodule Camelot.Board.Workers.SendUsageLimitEmail do
   defp known_kind("resumed"), do: {:ok, :resumed}
   defp known_kind(_other), do: :error
 
-  @spec notify?(Ash.Resource.record(), atom()) :: boolean()
+  @spec notify?(Ash.Resource.Record.t(), atom()) :: boolean()
   defp notify?(user, :paused), do: user.notify_on_usage_limit_paused
   defp notify?(user, :resumed), do: user.notify_on_usage_limit_resumed
 end

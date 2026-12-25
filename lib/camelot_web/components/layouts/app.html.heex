@@ -90,6 +90,7 @@
   <.welcome_modal
     onboarding={@onboarding}
     show={assigns[:onboarding_modal?] == true}
+    credential_form={assigns[:onboarding_credential_form]}
   />
   <.setup_bar onboarding={@onboarding} />
 <% end %>

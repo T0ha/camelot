@@ -94,10 +94,16 @@ defmodule Camelot.Board.Changes.CheckPrStatus do
   end
 
   defp check_and_transition(task) do
-    project = task.project
-    owner = project.github_owner
-    repo = project.github_repo
-    pr = task.pr_number
+    case pr_target(task) do
+      :none ->
+        Logger.warning("Task #{task.id}: no PR target to check")
+
+      target ->
+        check_pr(task, target)
+    end
+  end
+
+  defp check_pr(task, {owner, repo, pr}) do
     opts = [installation_id: installation_id(task)]
 
     with {:ok, pr_data} <-
@@ -136,8 +142,57 @@ defmodule Camelot.Board.Changes.CheckPrStatus do
 
   def installation_id(_task), do: nil
 
-  defp github_owner(%{project: %{github_owner: owner}}), do: owner
-  defp github_owner(_task), do: nil
+  defp github_owner(task) do
+    case pr_target(task) do
+      {owner, _repo, _pr} -> owner
+      :none -> project_owner(task)
+    end
+  end
+
+  defp project_owner(%{project: %{github_owner: owner}}), do: owner
+  defp project_owner(_task), do: nil
+
+  @doc """
+  The `{owner, repo, number}` of the task's PR.
+
+  Taken from `pr_url` when it parses, because a skill may open the PR
+  in a repo other than the project's linked one. Falls back to the
+  project's repo plus `pr_number` only when there is no usable
+  `pr_url`. `:none` when neither source identifies a PR.
+  """
+  @spec pr_target(Task.t()) ::
+          {String.t(), String.t(), integer()} | :none
+  def pr_target(task) do
+    case Resolver.parse_pr_url(task.pr_url) do
+      {:ok, target} -> target
+      :error -> project_pr_target(task)
+    end
+  end
+
+  defp project_pr_target(%{pr_number: pr, project: %{github_owner: owner, github_repo: repo}})
+       when not is_nil(pr) and not is_nil(owner) and not is_nil(repo) do
+    {owner, repo, pr}
+  end
+
+  defp project_pr_target(_task), do: :none
+
+  @doc """
+  Whether the fetched PR is the one the task recorded. A task without a
+  parseable `pr_url` has nothing to compare against and matches.
+  """
+  @spec same_pr?(Task.t(), map()) :: boolean()
+  def same_pr?(task, pr) do
+    with {:ok, expected} <- Resolver.parse_pr_url(task.pr_url),
+         {:ok, actual} <- Resolver.parse_pr_url(pr["html_url"]) do
+      normalize_target(expected) == normalize_target(actual)
+    else
+      _ -> not is_binary(pr["html_url"]) or not is_binary(task.pr_url)
+    end
+  end
+
+  defp normalize_target({owner, repo, number}) do
+    {String.downcase(owner), String.downcase(repo), number}
+  end
 
   defp fetch_check_runs(owner, repo, pr_data, opts) do
     case get_in(pr_data, ["head", "sha"]) do
@@ -237,7 +292,20 @@ defmodule Camelot.Board.Changes.CheckPrStatus do
   defp review_has_body?(%{"body" => _body}), do: true
   defp review_has_body?(_review), do: false
 
-  defp apply_pr_state(task, pr, reviews, comments, commits, check_runs) do
+  @doc false
+  @spec apply_pr_state(Task.t(), map(), list(), list(), list(), list()) :: :ok
+  def apply_pr_state(task, pr, reviews, comments, commits, check_runs) do
+    if same_pr?(task, pr) do
+      do_apply_pr_state(task, pr, reviews, comments, commits, check_runs)
+    else
+      Logger.warning(
+        "Task #{task.id}: fetched PR #{inspect(pr["html_url"])} does not " <>
+          "match recorded pr_url #{inspect(task.pr_url)}; ignoring"
+      )
+    end
+  end
+
+  defp do_apply_pr_state(task, pr, reviews, comments, commits, check_runs) do
     cond do
       pr["merged"] == true ->
         PostMergeSummary.post(task, :merged, pr, commits, reviews)
@@ -584,15 +652,15 @@ defmodule Camelot.Board.Changes.CheckPrStatus do
     pr["mergeable"] == false and pr["mergeable_state"] == "dirty"
   end
 
-  @failing_conclusions ~w(failure timed_out action_required cancelled)
+  @failing_conclusions ~w(failure timed_out action_required)
 
   @doc """
   True if any completed check run failed.
 
-  Only `status == "completed"` runs are considered — `in_progress`/
-  `queued` runs have `conclusion == nil` and must not trigger, since
-  CI still running isn't CI failing. `cancelled` is included because a
-  cancelled run at a fixed head sha never reruns on its own.
+  Only failed conclusions that give the agent something actionable are
+  considered. Cancelled runs are ignored: they are commonly superseded
+  by a later push, and retrying the task cannot repair a cancelled run.
+  `in_progress`/`queued` runs have no conclusion and do not trigger.
   """
   @spec ci_failing?([map()]) :: boolean()
   def ci_failing?(check_runs) do

@@ -124,6 +124,73 @@ defmodule Camelot.Runtime.ReconcilerRecoveryTest do
     end
   end
 
+  describe "recover_interrupted_task/3 with only_if_running: true" do
+    # The boot image sweep rolls *every* task runner service, including
+    # those of tasks idling in `:pr` waiting for review. Replacing an
+    # idle container interrupts nothing, so it must not re-run the task.
+    @opts [keep_runner_handle: true, only_if_running: true]
+
+    defp idle_in_pr!(ctx) do
+      task = task!(ctx)
+      {:ok, task} = Ash.update(task, %{runner_handle: "svc-1"}, action: :set_runner_handle)
+      Ash.Seed.update!(task, %{stage: :pr, state: :waiting_for_input})
+    end
+
+    test "leaves an idle task with no run in flight alone", ctx do
+      task = idle_in_pr!(ctx)
+
+      assert :ok = Reconciler.recover_interrupted_task(task.id, "image rolled", @opts)
+
+      task = reload(task)
+      assert task.state == :waiting_for_input
+      assert task.stage == :pr
+      assert task.interrupt_requeues == 0
+      assert task.runner_handle == "svc-1"
+    end
+
+    test "ignores finished sessions when deciding", ctx do
+      task = idle_in_pr!(ctx)
+      running = session!(ctx, task, :running)
+      {:ok, _done} = Ash.update(running, %{exit_code: 0}, action: :complete)
+
+      assert :ok = Reconciler.recover_interrupted_task(task.id, "image rolled", @opts)
+
+      assert reload(task).state == :waiting_for_input
+    end
+
+    test "re-queues a task whose run was in flight", ctx do
+      task = task!(ctx)
+      {:ok, task} = Ash.update(task, %{}, action: :begin_work)
+      running = session!(ctx, task, :running)
+
+      assert :ok = Reconciler.recover_interrupted_task(task.id, "image rolled", @opts)
+
+      assert reload(running).status == :failed
+
+      task = reload(task)
+      assert task.state == :queued
+      assert task.interrupt_requeues == 1
+    end
+
+    test "re-queues an in-progress task even without a session", ctx do
+      task = task!(ctx)
+      {:ok, task} = Ash.update(task, %{}, action: :begin_work)
+
+      assert :ok = Reconciler.recover_interrupted_task(task.id, "image rolled", @opts)
+
+      assert reload(task).state == :queued
+    end
+
+    test "never raises for an unknown task" do
+      assert :ok =
+               Reconciler.recover_interrupted_task(
+                 Ash.UUID.generate(),
+                 "image rolled",
+                 @opts
+               )
+    end
+  end
+
   describe "recover_stale_queued_sessions/0" do
     # `queued_at` is stamped by the create action, and the sweep gives a
     # 60s grace, so an orphan has to be aged past it to be visible.

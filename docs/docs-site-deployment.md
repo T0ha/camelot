@@ -23,6 +23,12 @@ Phoenix app through a dedicated, unauthenticated router scope bound to the
   LiveSocket / `app.js`, only a small `docs.js` bundle that initializes
   PostHog pageview tracking (when configured) — so pages are fully
   static and fast, still with no cookies set server-side.
+- Each page renders its front-matter `description` as the meta/OG
+  description plus a canonical link and Open Graph tags built from the
+  configured docs base URL (`CamelotWeb.Layouts.docs_url/0`). The docs
+  scope also serves `/sitemap.xml` (index + every published page) and
+  `/llms.txt` (llmstxt.org shape) from `CamelotWeb.DocsController`, and
+  `priv/static/robots.txt` names the sitemap.
 
 Because responses carry no cookies and long `s-maxage`, a CDN can cache
 them at the edge and only hit the origin on a miss or revalidation.

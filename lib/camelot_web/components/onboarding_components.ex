@@ -13,11 +13,15 @@ defmodule CamelotWeb.OnboardingComponents do
   """
   use CamelotWeb, :html
 
+  alias CamelotWeb.Layouts
+  alias CamelotWeb.Onboarding
+  alias CamelotWeb.Onboarding.AgentKeyForm
   alias CamelotWeb.Onboarding.Status
+  alias Phoenix.HTML.Form
 
   @labels [
     github: "Connect the GitHub App",
-    claude_token: "Add a Claude token",
+    claude_token: "Add an agent key",
     project: "Create a project",
     task: "Create a task"
   ]
@@ -28,9 +32,8 @@ defmodule CamelotWeb.OnboardingComponents do
     without an SSH key or a pasted token.
     """,
     claude_token: """
-    The API key your runners use to talk to Claude. It's encrypted at
-    rest and only ever shipped to the cluster as a secret. Codex and
-    Kimi Code keys live on the same screen.
+    The key your agents use: a Claude, OpenAI or Kimi key. It's
+    encrypted at rest and only ever shipped to the cluster as a secret.
     """,
     project: """
     Point Camelot at a GitHub repository. Name and repository are all
@@ -44,7 +47,7 @@ defmodule CamelotWeb.OnboardingComponents do
 
   @ctas [
     github: "Connect GitHub",
-    claude_token: "Add token",
+    claude_token: "More options",
     project: "New project",
     task: "New task"
   ]
@@ -97,6 +100,10 @@ defmodule CamelotWeb.OnboardingComponents do
   attr :onboarding, Status, required: true
   attr :show, :boolean, default: false
 
+  attr :credential_form, Form,
+    default: nil,
+    doc: "the agent key form (`CamelotWeb.Onboarding.AgentKeyForm`)"
+
   def welcome_modal(assigns) do
     ~H"""
     <.modal
@@ -123,6 +130,10 @@ defmodule CamelotWeb.OnboardingComponents do
               {step_label(step)}
             </p>
             <p class="text-xs text-base-content/60">{step_hint(step)}</p>
+            <.agent_key_form
+              :if={step == :claude_token and not done? and @credential_form != nil}
+              form={@credential_form}
+            />
           </div>
         </li>
       </ol>
@@ -133,7 +144,7 @@ defmodule CamelotWeb.OnboardingComponents do
         </button>
         <button
           :if={@onboarding.next}
-          class="btn btn-primary btn-sm"
+          class={["btn btn-sm", step_cta_class(@onboarding.next)]}
           phx-click="onboarding_go"
           phx-value-step={@onboarding.next}
         >
@@ -143,6 +154,127 @@ defmodule CamelotWeb.OnboardingComponents do
     </.modal>
     """
   end
+
+  # The key step's own form, so a new user never has to leave the
+  # guide for /profile/api-keys — the screen they used to reach and
+  # abandon. Submitting is served by `CamelotWeb.OnboardingHook`.
+  #
+  # The value input never echoes what was typed back, even after a
+  # rejected submit: a secret should not round-trip through the DOM.
+  attr :form, Form, required: true
+
+  defp agent_key_form(assigns) do
+    assigns =
+      assign(assigns, errors: AgentKeyForm.error_messages(assigns.form))
+
+    ~H"""
+    <.form
+      for={@form}
+      id="onboarding-credential-form"
+      phx-submit="onboarding_credential_save"
+      class="mt-2 space-y-1"
+    >
+      <div class="flex flex-wrap items-start gap-2">
+        <.input
+          type="select"
+          id={@form[:kind].id}
+          name={@form[:kind].name}
+          value={@form[:kind].value}
+          options={kind_options()}
+          aria-label="Key type"
+          class="select select-sm w-auto"
+        />
+        <.input
+          type="password"
+          id={@form[:value].id}
+          name={@form[:value].name}
+          value=""
+          required
+          autocomplete="off"
+          placeholder="Paste your key"
+          aria-label="Agent key"
+          class="input input-sm flex-1"
+        />
+        <button type="submit" class="btn btn-primary btn-sm">Save key</button>
+      </div>
+
+      <ul
+        :if={@errors != []}
+        id="onboarding-credential-errors"
+        role="alert"
+        class="text-xs text-error"
+      >
+        <li :for={{field, message} <- @errors}>
+          {error_field_label(field)} {message}
+        </li>
+      </ul>
+
+      <p
+        :for={kind <- AgentKeyForm.kind_values()}
+        id={"onboarding-key-hint-#{kind}"}
+        class="text-xs text-base-content/60"
+      >
+        {key_hint(kind)}
+        <a
+          href={key_docs_url(kind)}
+          target="_blank"
+          rel="noopener"
+          class="link"
+        >
+          How to get one
+        </a>
+      </p>
+    </.form>
+    """
+  end
+
+  # Label, docs path and hint for every kind the step accepts,
+  # keyed by the kind string the form posts. Built from
+  # `Onboarding.agent_key_kinds/0` so the select and the hints
+  # can never offer a kind the other side does not know.
+  @key_kind_copy %{
+    claude_api_key:
+      {"Claude", "agents/claude-code",
+       "Claude: a subscription token (run claude setup-token) or an " <>
+         "Anthropic Console API key."},
+    openai_api_key: {"OpenAI", "agents/codex", "OpenAI: an API key from the OpenAI platform, for Codex."},
+    kimi_api_key:
+      {"Kimi", "agents/kimi-code",
+       "Kimi: a Kimi Code Console or Kimi Open Platform key — we " <>
+         "detect which."}
+  }
+
+  @key_kinds Enum.map(Onboarding.agent_key_kinds(), fn kind ->
+               case Map.fetch(@key_kind_copy, kind) do
+                 {:ok, {label, docs, hint}} ->
+                   {Atom.to_string(kind), {label, docs, hint}}
+
+                 :error ->
+                   raise CompileError,
+                     description:
+                       "#{inspect(__MODULE__)} has no label, docs " <>
+                         "path or hint for agent key kind " <>
+                         "#{inspect(kind)}; add it to @key_kind_copy"
+               end
+             end)
+
+  @key_kind_map Map.new(@key_kinds)
+
+  defp kind_options do
+    Enum.map(@key_kinds, fn {kind, {label, _docs, _hint}} -> {label, kind} end)
+  end
+
+  defp key_hint(kind), do: kind |> key_kind() |> elem(2)
+
+  defp key_docs_url(kind) do
+    Layouts.docs_url() <> "/" <> (kind |> key_kind() |> elem(1))
+  end
+
+  defp key_kind(kind), do: Map.fetch!(@key_kind_map, kind)
+
+  defp error_field_label(:kind), do: "Key type"
+  defp error_field_label(:value), do: "Key"
+  defp error_field_label(field), do: Phoenix.Naming.humanize(field)
 
   @doc """
   Compact progress strip kept in the app layout until every
@@ -225,6 +357,11 @@ defmodule CamelotWeb.OnboardingComponents do
   defp step_hint(step), do: Keyword.fetch!(@hints, step)
 
   defp step_cta(step), do: Keyword.fetch!(@ctas, step)
+
+  # The key step is finished in the guide itself, so its hand-off to
+  # /profile/api-keys is only the secondary way through.
+  defp step_cta_class(:claude_token), do: "btn-ghost"
+  defp step_cta_class(_step), do: "btn-primary"
 
   defp step_icon(true), do: "hero-check-circle"
   defp step_icon(false), do: "hero-arrow-right-circle"

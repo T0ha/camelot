@@ -136,7 +136,7 @@ defmodule Camelot.Board.Changes.DispatchTasksTest do
       {:ok, _} =
         Ash.update(
           credential,
-          %{usage_limited_until: DateTime.add(DateTime.utc_now(), 3600, :second), usage_limit_window: "5h"},
+          %{usage_limited_until: DateTime.shift(DateTime.utc_now(), hour: 1), usage_limit_window: "5h"},
           action: :mark_usage_limited
         )
 
@@ -159,7 +159,7 @@ defmodule Camelot.Board.Changes.DispatchTasksTest do
       {:ok, _} =
         Ash.update(
           credential,
-          %{usage_limited_until: DateTime.add(DateTime.utc_now(), -60, :second), usage_limit_window: "5h"},
+          %{usage_limited_until: DateTime.shift(DateTime.utc_now(), minute: -1), usage_limit_window: "5h"},
           action: :mark_usage_limited
         )
 
@@ -175,7 +175,7 @@ defmodule Camelot.Board.Changes.DispatchTasksTest do
         Ash.update(
           task,
           %{
-            paused_until: DateTime.add(DateTime.utc_now(), -60, :second),
+            paused_until: DateTime.shift(DateTime.utc_now(), minute: -1),
             pause_reason: "usage limit"
           },
           action: :pause_for_usage_limit
@@ -206,7 +206,7 @@ defmodule Camelot.Board.Changes.DispatchTasksTest do
             %{
               window: :weekly,
               used_percent: percent,
-              resets_at: DateTime.add(DateTime.utc_now(), 86_400, :second)
+              resets_at: DateTime.shift(DateTime.utc_now(), day: 1)
             }
           ],
           :manual
@@ -262,7 +262,7 @@ defmodule Camelot.Board.Changes.DispatchTasksTest do
       task = create_task(ctx)
 
       {:ok, _} =
-        Ash.update(task, %{start_at: DateTime.add(DateTime.utc_now(), -60, :second)}, action: :set_schedule)
+        Ash.update(task, %{start_at: DateTime.shift(DateTime.utc_now(), minute: -1)}, action: :set_schedule)
 
       dispatch!()
 
@@ -270,7 +270,7 @@ defmodule Camelot.Board.Changes.DispatchTasksTest do
     end
 
     test "a card with a future start_at waits", ctx do
-      task = create_task(ctx, %{start_at: DateTime.add(DateTime.utc_now(), 3600, :second)})
+      task = create_task(ctx, %{start_at: DateTime.shift(DateTime.utc_now(), hour: 1)})
 
       dispatch!()
 
@@ -283,7 +283,7 @@ defmodule Camelot.Board.Changes.DispatchTasksTest do
       deadline =
         create_task(ctx, %{
           priority: 0,
-          deadline_at: DateTime.add(DateTime.utc_now(), 15 * 60, :second)
+          deadline_at: DateTime.shift(DateTime.utc_now(), minute: 15)
         })
 
       assert gated_ids() == [deadline.id, urgent.id]
@@ -291,7 +291,7 @@ defmodule Camelot.Board.Changes.DispatchTasksTest do
 
     test "between unpromoted cards the nearer deadline goes first, then priority", ctx do
       high = create_task(ctx, %{priority: 10})
-      far = create_task(ctx, %{priority: 0, deadline_at: DateTime.add(DateTime.utc_now(), 30, :day)})
+      far = create_task(ctx, %{priority: 0, deadline_at: DateTime.shift(DateTime.utc_now(), day: 30)})
 
       assert gated_ids() == [far.id, high.id]
     end

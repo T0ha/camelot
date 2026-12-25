@@ -14,6 +14,7 @@ defmodule Camelot.Agents.ModelDiscoveryTest do
 
   @anthropic_url "https://api.anthropic.com/v1/models"
   @openai_url "https://api.openai.com/v1/models"
+  @google_url "https://generativelanguage.googleapis.com/v1beta/models"
 
   setup do
     on_exit(&StubModelApi.uninstall/0)
@@ -88,6 +89,44 @@ defmodule Camelot.Agents.ModelDiscoveryTest do
 
       assert_received {:list_models, @openai_url, headers}
       assert {"authorization", "Bearer sk-proj-live"} in headers
+    end
+  end
+
+  describe "for_user/2 against Google" do
+    # The seeded antigravity row ships without a probe: Google's catalog
+    # ids are not the ids `agy --model` takes.
+    test "the seeded antigravity agent offers its pinned list" do
+      user = credentialed_user(:gemini_api_key, "AIza-live")
+      agent = agent!("antigravity")
+
+      assert {:error, :no_probe} = ModelDiscovery.for_user(agent, user.id)
+      assert ModelDiscovery.models_for(agent, user.id) == agent.available_models
+      refute_received {:list_models, _url, _headers}
+    end
+
+    # An admin can opt in (docs/agents/antigravity.md). Google names each
+    # model `models/<id>` and wants the key on its own header rather than
+    # as a Bearer token.
+    test "strips the models/ prefix and keeps gemini ids only" do
+      user = credentialed_user(:gemini_api_key, "AIza-live")
+
+      StubModelApi.install(
+        reply:
+          {:ok,
+           %{
+             "models" => [
+               %{"name" => "models/embedding-001"},
+               %{"name" => "models/gemini-3.8-flash"},
+               %{"name" => "models/gemini-3.8-pro"}
+             ]
+           }}
+      )
+
+      assert {:ok, ["gemini-3.8-pro", "gemini-3.8-flash"]} =
+               ModelDiscovery.for_user(google_probed_agent(), user.id)
+
+      assert_received {:list_models, @google_url, headers}
+      assert headers == [{"x-goog-api-key", "AIza-live"}]
     end
   end
 
@@ -194,7 +233,7 @@ defmodule Camelot.Agents.ModelDiscoveryTest do
     test "a probe naming a credential kind this app doesn't store" do
       user = credentialed_user(:claude_api_key, "sk-ant-api03-badkind")
 
-      agent = probed_agent(%{"credential_kind" => "gemini_api_key"})
+      agent = probed_agent(%{"credential_kind" => "mistral_api_key"})
 
       assert {:error, :no_probe} = ModelDiscovery.for_user(agent, user.id)
     end
@@ -391,6 +430,24 @@ defmodule Camelot.Agents.ModelDiscoveryTest do
       name: "Unprobed",
       executable: "unprobed",
       available_models: ["pinned-only"]
+    })
+  end
+
+  defp google_probed_agent do
+    Ash.create!(Agent, %{
+      slug: "google-#{System.unique_integer([:positive])}",
+      name: "Google",
+      executable: "agy",
+      models_probe: %{
+        "strategy" => "http_models_endpoint",
+        "url" => @google_url,
+        "auth" => "google",
+        "credential_kind" => "gemini_api_key",
+        "list_key" => "models",
+        "id_key" => "name",
+        "strip_prefix" => "models/",
+        "include" => "^gemini-"
+      }
     })
   end
 

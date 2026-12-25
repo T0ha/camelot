@@ -12,12 +12,20 @@ defmodule CamelotWeb.BoardComponents do
   attr :stage, :atom, required: true
   attr :tasks, :list, required: true
 
+  attr :total, :integer,
+    default: nil,
+    doc: "how many cards match in all; the header shows `shown / total` when more"
+
   slot :inner_block
+  slot :footer, doc: "rendered under the cards, e.g. Done's paging buttons"
 
   @spec column(map()) :: Rendered.t()
   def column(assigns) do
     ~H"""
-    <div class="flex flex-col min-w-[220px] max-w-[280px] flex-1">
+    <div
+      id={"column-#{@stage}"}
+      class="flex flex-col min-w-[220px] max-w-[280px] flex-1"
+    >
       <div class="flex items-center gap-2 mb-3 px-2">
         <span class={[
           "badge badge-sm",
@@ -25,8 +33,8 @@ defmodule CamelotWeb.BoardComponents do
         ]}>
           {format_stage(@stage)}
         </span>
-        <span class="text-xs text-base-content/50">
-          {length(@tasks)}
+        <span id={"column-#{@stage}-count"} class="text-xs text-base-content/50">
+          {count_label(length(@tasks), @total)}
         </span>
       </div>
       <div class="flex flex-col gap-2 min-h-[200px] p-2 bg-base-200 rounded-lg">
@@ -37,10 +45,17 @@ defmodule CamelotWeb.BoardComponents do
         >
           No tasks
         </div>
+        {render_slot(@footer)}
       </div>
     </div>
     """
   end
+
+  # A column cut short by paging shows how many cards it holds in all.
+  @spec count_label(non_neg_integer(), non_neg_integer() | nil) :: String.t()
+  defp count_label(shown, nil), do: to_string(shown)
+  defp count_label(shown, total) when total > shown, do: "#{shown} / #{total}"
+  defp count_label(shown, _total), do: to_string(shown)
 
   attr :task, :map, required: true
   attr :on_click, :any, default: nil
@@ -67,7 +82,7 @@ defmodule CamelotWeb.BoardComponents do
           >
             {state_emoji(display_state(@task))}
           </span>
-          {@task.title}
+          <span class="task-title">{@task.title}</span>
           <span :if={recurring?(@task)} title="Recurring">
             <.icon name="hero-arrow-path-rounded-square" class="size-3 text-base-content/60" />
           </span>

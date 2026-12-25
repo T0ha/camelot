@@ -59,6 +59,10 @@ defmodule Camelot.Runtime.UsageLimit do
 
   @limit_wording ~r/(hit your .*? limit|usage limit|limit reached)/i
 
+  # Gemini quota errors (`RESOURCE_EXHAUSTED`, "You exceeded your current
+  # quota", "Quota exceeded for metric …") on top of the generic wording.
+  @agy_limit_wording ~r/(quota (exhausted|exceeded)|exceeded your current quota|resource_exhausted|hit your .*? limit|usage limit|limit reached)/i
+
   # Kimi Code plan quotas, first match wins: `{wording, window,
   # fallback}` where a `:default` fallback is `fallback_minutes/0`.
   @kimi_quotas [
@@ -110,6 +114,10 @@ defmodule Camelot.Runtime.UsageLimit do
     detect_from_message(strip_prefix(message, "codex error: "), @limit_wording, now)
   end
 
+  def detect(:antigravity_json, {:error, "antigravity error: " <> message}, _output_buffer, now) do
+    detect_from_message(message, @agy_limit_wording, now)
+  end
+
   def detect(:kimi_jsonl, {:error, "kimi error: " <> message}, _output_buffer, now) do
     case Enum.find(@kimi_quotas, fn {wording, _window, _fallback} -> Regex.match?(wording, message) end) do
       {_wording, window, fallback} -> {:limited, estimated_info(window, fallback, now)}
@@ -130,7 +138,7 @@ defmodule Camelot.Runtime.UsageLimit do
   end
 
   defp estimated_info(window, fallback, now) do
-    %{reset_at: DateTime.add(now, fallback_seconds(fallback), :second), window: window, estimated?: true}
+    %{reset_at: DateTime.shift(now, second: fallback_seconds(fallback)), window: window, estimated?: true}
   end
 
   defp fallback_seconds(:default), do: fallback_minutes() * 60
@@ -149,13 +157,13 @@ defmodule Camelot.Runtime.UsageLimit do
   defp limited_info(nil, window, now), do: estimated_info(window, :default, now)
 
   defp limited_info(%DateTime{} = reset_at, window, _now) do
-    %{reset_at: DateTime.add(reset_at, @margin_seconds, :second), window: window, estimated?: false}
+    %{reset_at: DateTime.shift(reset_at, second: @margin_seconds), window: window, estimated?: false}
   end
 
   defp parse_relative_wait(message, now) do
     case Regex.run(@relative_wait, message) do
       [_, "", ""] -> nil
-      [_, hours, minutes] -> DateTime.add(now, to_int(hours) * 3600 + to_int(minutes) * 60, :second)
+      [_, hours, minutes] -> DateTime.shift(now, second: to_int(hours) * 3600 + to_int(minutes) * 60)
       _ -> nil
     end
   end

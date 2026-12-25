@@ -113,6 +113,30 @@ defmodule Camelot.Runtime.UsageLimitTest do
     end
   end
 
+  describe "antigravity_json" do
+    test "a quota-exhausted result is a pause" do
+      parsed = {:error, "antigravity error: quota exhausted"}
+
+      assert {:limited, %{reset_at: reset_at}} =
+               UsageLimit.detect(:antigravity_json, parsed, "", @now)
+
+      assert DateTime.diff(reset_at, @now) == UsageLimit.fallback_minutes() * 60
+    end
+
+    test "a Gemini RESOURCE_EXHAUSTED error is a pause" do
+      parsed =
+        {:error, "antigravity error: 429 RESOURCE_EXHAUSTED: You exceeded your current quota"}
+
+      assert {:limited, _info} = UsageLimit.detect(:antigravity_json, parsed, "", @now)
+    end
+
+    test "an unrelated failure is not a pause" do
+      parsed = {:error, "antigravity error: tool call failed"}
+
+      assert UsageLimit.detect(:antigravity_json, parsed, "", @now) == :none
+    end
+  end
+
   describe "kimi_jsonl" do
     # The CLI already retried the 429 internally, so one reaching
     # Camelot means the retries are exhausted.

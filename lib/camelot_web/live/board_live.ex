@@ -13,11 +13,14 @@ defmodule CamelotWeb.BoardLive do
   alias Camelot.Agents.Agent
   alias Camelot.Agents.ModelDiscovery
   alias Camelot.Agents.ModelLabel
+  alias Camelot.Board
+  alias Camelot.Board.Column
   alias Camelot.Board.Task
   alias Camelot.Board.TaskLink
   alias Camelot.Projects.Project
   alias Camelot.Telemetry.Capture
   alias Camelot.TimeZone
+  alias CamelotWeb.BoardView
   alias CamelotWeb.Components.TaskPicker
   alias CamelotWeb.Scope
   alias CamelotWeb.TaskAttachments
@@ -30,6 +33,18 @@ defmodule CamelotWeb.BoardLive do
 
   @schedule_inputs ["start_at", "deadline_at"]
 
+  # What a card on the board renders.
+  @card_load [:project, :waiting_for_slot?, :blocked?, :scheduled_wait]
+
+  @sort_options [
+    {"Last update", "updated_at"},
+    {"Start date", "start"},
+    {"Project", "project"},
+    {"Title", "title"},
+    {"Agent", "agent"},
+    {"Model", "model"}
+  ]
+
   @impl true
   @spec mount(map(), map(), Socket.t()) ::
           {:ok, Socket.t()}
@@ -38,10 +53,13 @@ defmodule CamelotWeb.BoardLive do
       Phoenix.PubSub.subscribe(Camelot.PubSub, "board")
     end
 
+    board_view = BoardView.from_params(params)
+
     socket =
       socket
       |> assign(
-        see_all: params["scope"] == "all",
+        board_view: board_view,
+        see_all: board_view.see_all?,
         # The setup guide's last step links here with the New
         # Task modal already open.
         new_task_open?: params["onboarding"] == "task",
@@ -49,6 +67,7 @@ defmodule CamelotWeb.BoardLive do
         blocked_by_task: nil,
         form_blocked_reported?: false
       )
+      |> load_lookups()
       |> load_board()
       |> allow_upload(:attachment, accept: :any, max_entries: 5, max_file_size: 25_000_000)
 
@@ -88,12 +107,46 @@ defmodule CamelotWeb.BoardLive do
 
   defp gate(socket), do: socket
 
+  # The sort, filters and Done page size live in the URL, so a reload
+  # or a shared link shows the same board. `mount/3` has already read
+  # the board for the URL it was given, so only a change re-reads it.
+  @impl true
+  def handle_params(params, _uri, socket) do
+    case BoardView.from_params(params) do
+      view when view == socket.assigns.board_view ->
+        {:noreply, socket}
+
+      view ->
+        {:noreply,
+         socket
+         |> assign(board_view: view)
+         |> change_scope(view.see_all?)
+         |> load_board()}
+    end
+  end
+
+  # The lookups depend only on the user and the scope, so a sort or
+  # filter patch keeps them.
+  @spec change_scope(Socket.t(), boolean()) :: Socket.t()
+  defp change_scope(%Socket{assigns: %{see_all: see_all}} = socket, see_all), do: socket
+
+  defp change_scope(socket, see_all) do
+    socket
+    |> assign(see_all: see_all)
+    |> load_lookups()
+  end
+
   # Picker-backed link fields held outside the AshPhoenix create form.
   @picker_fields [:parent_task, :blocked_by_task]
 
   @impl true
   def handle_info({:task_updated, _task}, socket) do
     {:noreply, load_board(socket)}
+  end
+
+  # A card waiting for its start time moves out of To Do when it passes.
+  def handle_info(:start_at_reached, socket) do
+    {:noreply, load_board(assign(socket, refresh_timer: nil))}
   end
 
   def handle_info({:task_created, _task}, socket) do
@@ -113,7 +166,9 @@ defmodule CamelotWeb.BoardLive do
 
   @impl true
   def handle_event("open_new_task", _params, socket) do
-    {:noreply, socket |> capture_form_blocked() |> open_new_task()}
+    # Re-read the project and agent lists: a PubSub reload no longer
+    # does, and one may have been removed since mount.
+    {:noreply, socket |> load_lookups() |> capture_form_blocked() |> open_new_task()}
   end
 
   def handle_event("close_new_task", _params, socket) do
@@ -134,33 +189,66 @@ defmodule CamelotWeb.BoardLive do
   end
 
   def handle_event("cancel_task", %{"id" => id}, socket) do
-    task = Ash.get!(Task, id)
-
-    case Ash.update(task, %{}, action: :cancel) do
-      {:ok, task} ->
-        broadcast_task_event(:task_updated, task)
-        {:noreply, load_board(socket)}
-
-      {:error, _} ->
-        {:noreply, put_flash(socket, :error, "Cannot cancel task")}
+    with {:ok, task} <- get_visible_task(socket, id),
+         {:ok, task} <- Ash.update(task, %{}, action: :cancel) do
+      broadcast_task_event(:task_updated, task)
+      {:noreply, load_board(socket)}
+    else
+      {:error, _} -> {:noreply, put_flash(socket, :error, "Cannot cancel task")}
     end
   end
 
   def handle_event("toggle_scope", _params, socket) do
-    {:noreply, socket |> assign(see_all: !socket.assigns.see_all) |> load_board()}
+    view = socket.assigns.board_view
+    {:noreply, patch_view(socket, %{view | see_all?: !view.see_all?})}
+  end
+
+  def handle_event("board_view", %{"view" => params}, socket) do
+    {:noreply, patch_view(socket, BoardView.update(socket.assigns.board_view, params))}
+  end
+
+  def handle_event("toggle_sort_dir", _params, socket) do
+    {:noreply, patch_view(socket, BoardView.toggle_dir(socket.assigns.board_view))}
+  end
+
+  def handle_event("done_show_more", _params, socket) do
+    {:noreply, patch_view(socket, BoardView.show_more_done(socket.assigns.board_view))}
+  end
+
+  def handle_event("done_show_all", _params, socket) do
+    {:noreply, patch_view(socket, BoardView.show_all_done(socket.assigns.board_view))}
+  end
+
+  def handle_event("done_show_less", _params, socket) do
+    {:noreply, patch_view(socket, BoardView.show_less_done(socket.assigns.board_view))}
+  end
+
+  def handle_event("clear_board_view", _params, socket) do
+    {:noreply, patch_view(socket, BoardView.clear(socket.assigns.board_view))}
   end
 
   def handle_event("restart_task", %{"id" => id}, socket) do
-    task = Ash.get!(Task, id)
-
-    case Ash.update(task, %{}, action: :reset) do
-      {:ok, task} ->
-        broadcast_task_event(:task_updated, task)
-        {:noreply, socket |> put_flash(:info, "Task restarted") |> load_board()}
-
-      {:error, _} ->
-        {:noreply, put_flash(socket, :error, "Cannot restart task")}
+    with {:ok, task} <- get_visible_task(socket, id),
+         {:ok, task} <- Ash.update(task, %{}, action: :reset) do
+      broadcast_task_event(:task_updated, task)
+      {:noreply, socket |> put_flash(:info, "Task restarted") |> load_board()}
+    else
+      {:error, _} -> {:noreply, put_flash(socket, :error, "Cannot restart task")}
     end
+  end
+
+  # `Task` has no authorizer, so a card event names its task through
+  # the board's own scope: a member cannot cancel or restart a card of
+  # a project they are not in by sending its id.
+  @spec get_visible_task(Socket.t(), String.t()) ::
+          {:ok, Task.t()} | {:error, Ash.Error.t()}
+  defp get_visible_task(socket, id) do
+    %{current_user: user, see_all: see_all} = socket.assigns
+
+    Task
+    |> Scope.maybe_scope(user, see_all, &Scope.scope_tasks/2)
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.read_one(not_found_error?: true)
   end
 
   # A board left open while its last project is deleted elsewhere (or
@@ -246,6 +334,7 @@ defmodule CamelotWeb.BoardLive do
            blocked_by_task: nil
          )
          |> link_flash(failures)
+         |> load_lookups()
          |> load_board()}
 
       {:error, form} ->
@@ -258,42 +347,152 @@ defmodule CamelotWeb.BoardLive do
     end
   end
 
+  # Re-read the board when the nearest waiting card is released, so it
+  # leaves To Do even if no PubSub update arrives (e.g. held by a cap).
+  @spec schedule_refresh(Socket.t(), DateTime.t() | nil, DateTime.t()) ::
+          Socket.t()
+  defp schedule_refresh(socket, nil, _now), do: cancel_refresh(socket)
+
+  defp schedule_refresh(socket, start_at, now) do
+    socket = cancel_refresh(socket)
+
+    if connected?(socket) do
+      # +50ms so the tick lands strictly after `start_at`.
+      delay = max(DateTime.diff(start_at, now, :millisecond), 0) + 50
+      timer = Process.send_after(self(), :start_at_reached, delay)
+      assign(socket, refresh_timer: timer)
+    else
+      socket
+    end
+  end
+
+  defp cancel_refresh(%{assigns: %{refresh_timer: timer}} = socket) when is_reference(timer) do
+    Process.cancel_timer(timer)
+    assign(socket, refresh_timer: nil)
+  end
+
+  defp cancel_refresh(socket), do: assign(socket, refresh_timer: nil)
+
+  # `handle_params/3` assigns the view and re-reads the board.
+  @spec patch_view(Socket.t(), BoardView.t()) :: Socket.t()
+  defp patch_view(socket, view) do
+    push_patch(socket, to: board_path(BoardView.to_params(view)))
+  end
+
+  defp board_path(params) when map_size(params) == 0, do: ~p"/"
+  defp board_path(params), do: ~p"/?#{params}"
+
+  # Filtering, sorting and the Done page all run in Postgres through
+  # the `:board` read action; the active cards only get grouped into
+  # their columns here, keeping the order they were read in.
+  @spec load_board(Socket.t()) :: Socket.t()
   defp load_board(socket) do
     user = socket.assigns.current_user
     see_all = socket.assigns.see_all
+    view = socket.assigns.board_view
 
-    tasks =
-      Task
-      |> Scope.maybe_scope(user, see_all, &Scope.scope_tasks/2)
-      |> Ash.read!(load: [:project, :waiting_for_slot?, :blocked?, :scheduled_wait])
+    tasks = Task |> Scope.maybe_scope(user, see_all, &Scope.scope_tasks/2) |> Ash.Query.new()
 
-    projects =
-      Project
-      |> Scope.maybe_scope(user, see_all, &Scope.scope_projects/2)
-      |> Scope.active_projects()
-      |> Ash.read!()
+    active =
+      view
+      |> BoardView.to_action_args(false)
+      |> Board.board_tasks!(query: tasks, load: [:board_column | @card_load])
 
-    agents = Agent |> Ash.read!() |> Enum.sort_by(& &1.name)
+    {done, done_total} = read_done(tasks, view)
 
-    columns =
-      Enum.map(Task.column_stages(), fn stage ->
-        {stage,
-         Enum.filter(tasks, fn task ->
-           task.stage == stage and task.stage != :cancelled
-         end)}
-      end)
+    now = DateTime.utc_now()
 
     socket
     |> assign(
       page_title: "Board",
-      columns: columns,
-      projects: projects,
-      agents: agents,
+      columns: columns(active, done, done_total),
+      view_form: to_form(BoardView.form_params(view), as: "view"),
       credential_kinds: UserCredentials.held_kinds(user)
     )
     |> assign_new(:task_form, fn -> new_task_form(user) end)
     |> assign_new(:model_options, fn -> [] end)
     |> assign_new(:model_options_agent_id, fn -> nil end)
+    |> schedule_refresh(Column.next_start_at(active, now), now)
+  end
+
+  # The project, agent and model lists of the New Task form and the
+  # toolbar. They do not change with a card update, so a PubSub reload
+  # skips them: they are read on mount, on a scope change and after
+  # this board creates a task.
+  @spec load_lookups(Socket.t()) :: Socket.t()
+  defp load_lookups(socket) do
+    user = socket.assigns.current_user
+    see_all = socket.assigns.see_all
+
+    projects =
+      Project
+      |> Scope.maybe_scope(user, see_all, &Scope.scope_projects/2)
+      |> Ash.Query.sort(name: :asc)
+
+    tasks = Scope.maybe_scope(Task, user, see_all, &Scope.scope_tasks/2)
+
+    # Archived projects keep their cards, so the filter still lists
+    # them; the New Task form only offers active ones.
+    assign(socket,
+      projects: projects |> Scope.active_projects() |> Ash.read!(),
+      filter_projects: Ash.read!(projects),
+      agents: Agent |> Ash.Query.sort(name: :asc) |> Ash.read!(),
+      filter_models: filter_models(tasks)
+    )
+  end
+
+  # The newest Done cards, limited and counted by the database.
+  @spec read_done(Ash.Query.t(), BoardView.t()) :: {[Task.t()], non_neg_integer()}
+  defp read_done(tasks, %BoardView{done_limit: :all} = view) do
+    done =
+      view
+      |> BoardView.to_action_args(true)
+      |> Board.board_tasks!(query: tasks, load: @card_load)
+
+    {done, length(done)}
+  end
+
+  defp read_done(tasks, %BoardView{done_limit: limit} = view) do
+    %Ash.Page.Offset{results: done, count: count} =
+      view
+      |> BoardView.to_action_args(true)
+      |> Board.board_tasks!(
+        query: tasks,
+        load: @card_load,
+        page: [limit: limit, count: true]
+      )
+
+    {done, count}
+  end
+
+  @spec columns([Task.t()], [Task.t()], non_neg_integer()) ::
+          [{atom(), [Task.t()], non_neg_integer()}]
+  defp columns(active, done, done_total) do
+    by_column = Enum.group_by(active, & &1.board_column)
+
+    Enum.map(Task.column_stages(), fn
+      :done ->
+        {:done, done, done_total}
+
+      stage ->
+        cards = Map.get(by_column, stage, [])
+        {stage, cards, length(cards)}
+    end)
+  end
+
+  # Every effective model among the cards the board shows (no draft or
+  # cancelled ones), for the Model filter: one distinct read, so the
+  # list is as long as the models, not the cards.
+  @spec filter_models(Ash.Query.t() | module()) :: [{String.t(), String.t()}]
+  defp filter_models(tasks) do
+    tasks
+    |> Ash.Query.filter(stage in ^Task.column_stages() and not is_nil(effective_model))
+    |> Ash.Query.distinct(:effective_model)
+    |> Ash.Query.sort(effective_model: :asc)
+    |> Ash.Query.select([])
+    |> Ash.Query.load(:effective_model)
+    |> Ash.read!()
+    |> Enum.map(&{ModelLabel.humanize(&1.effective_model), &1.effective_model})
   end
 
   # The new-task form is only submittable by a user who has a project
@@ -547,6 +746,46 @@ defmodule CamelotWeb.BoardLive do
     )
   end
 
+  defp sort_options, do: @sort_options
+
+  defp sort_dir_icon(:asc), do: "hero-bars-arrow-up"
+  defp sort_dir_icon(:desc), do: "hero-bars-arrow-down"
+
+  defp sort_dir_title(:asc), do: "Ascending — click for descending"
+  defp sort_dir_title(:desc), do: "Descending — click for ascending"
+
+  attr :shown, :integer, required: true
+  attr :total, :integer, required: true
+  attr :view, BoardView, required: true
+
+  # Done's paging buttons: more cards while some are hidden, back to
+  # the first page once past it.
+  defp done_paging(assigns) do
+    assigns =
+      assign(assigns,
+        all?: assigns.total > assigns.shown,
+        more?: BoardView.more_done?(assigns.view, assigns.total),
+        less?:
+          assigns.view.done_limit != BoardView.done_page() and
+            assigns.total > BoardView.done_page(),
+        page: BoardView.done_page()
+      )
+
+    ~H"""
+    <div :if={@all? or @less?} class="flex flex-wrap justify-center gap-1 pt-1">
+      <button :if={@more?} id="done-show-more" phx-click="done_show_more" class="btn btn-ghost btn-xs">
+        Show {min(@page, @total - @shown)} more
+      </button>
+      <button :if={@all?} id="done-show-all" phx-click="done_show_all" class="btn btn-ghost btn-xs">
+        Show all ({@total})
+      </button>
+      <button :if={@less?} id="done-show-less" phx-click="done_show_less" class="btn btn-ghost btn-xs">
+        Show less
+      </button>
+    </div>
+    """
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -570,11 +809,80 @@ defmodule CamelotWeb.BoardLive do
         </div>
       </div>
 
+      <.form
+        for={@view_form}
+        id="board-view-form"
+        phx-change="board_view"
+        phx-submit="board_view"
+        class="flex flex-wrap items-end gap-x-3"
+      >
+        <div class="flex items-end gap-1">
+          <.input
+            field={@view_form[:sort]}
+            type="select"
+            label="Sort by"
+            options={sort_options()}
+            class="select select-sm"
+          />
+          <button
+            type="button"
+            id="toggle-sort-dir"
+            phx-click="toggle_sort_dir"
+            class="btn btn-ghost btn-sm mb-2"
+            title={sort_dir_title(@board_view.dir)}
+          >
+            <.icon name={sort_dir_icon(@board_view.dir)} class="size-4" />
+          </button>
+        </div>
+        <.input
+          field={@view_form[:project]}
+          type="select"
+          label="Project"
+          prompt="All projects"
+          options={Enum.map(@filter_projects, &{&1.name, &1.id})}
+          class="select select-sm"
+        />
+        <.input
+          field={@view_form[:agent]}
+          type="select"
+          label="Agent"
+          prompt="All agents"
+          options={Enum.map(@agents, &{&1.name, &1.id})}
+          class="select select-sm"
+        />
+        <.input
+          field={@view_form[:model]}
+          type="select"
+          label="Model"
+          prompt="All models"
+          options={@filter_models}
+          class="select select-sm"
+        />
+        <.input
+          field={@view_form[:q]}
+          type="search"
+          label="Title"
+          placeholder="Search titles"
+          phx-debounce="300"
+          class="input input-sm"
+        />
+        <button
+          :if={!BoardView.default?(@board_view)}
+          type="button"
+          id="clear-board-view"
+          phx-click="clear_board_view"
+          class="btn btn-ghost btn-sm mb-2"
+        >
+          Clear
+        </button>
+      </.form>
+
       <div class="flex gap-3 overflow-x-auto pb-4">
         <.column
-          :for={{stage, tasks} <- @columns}
+          :for={{stage, tasks, total} <- @columns}
           stage={stage}
           tasks={tasks}
+          total={total}
         >
           <.task_card
             :for={task <- tasks}
@@ -582,6 +890,9 @@ defmodule CamelotWeb.BoardLive do
             time_zone={@current_user.time_zone}
             on_click={JS.navigate(~p"/tasks/#{task.id}")}
           />
+          <:footer :if={stage == :done}>
+            <.done_paging shown={length(tasks)} total={total} view={@board_view} />
+          </:footer>
         </.column>
       </div>
 

@@ -13,7 +13,8 @@ defmodule CamelotWeb.OnboardingHook do
   of its own so the strip stays honest: `:handle_params`
   recomputes on navigation, `:handle_info` recomputes on a
   `{:onboarding, :refresh}` nudge from the host LiveView,
-  and `:handle_event` serves the guide's own buttons.
+  and `:handle_event` serves the guide's own buttons and its
+  agent key form.
 
   The guide is also where the activation funnel is measured:
   every render, click and step completion is captured
@@ -25,9 +26,12 @@ defmodule CamelotWeb.OnboardingHook do
   import Phoenix.Component
   import Phoenix.LiveView
 
+  alias Camelot.Accounts.Credential
   alias Camelot.Accounts.User
+  alias Camelot.Runtime.SecretSync
   alias Camelot.Telemetry.Capture
   alias CamelotWeb.Onboarding
+  alias CamelotWeb.Onboarding.AgentKeyForm
   alias CamelotWeb.Onboarding.Status
   alias CamelotWeb.OnboardingComponents
   alias Phoenix.LiveView.Socket
@@ -53,6 +57,7 @@ defmodule CamelotWeb.OnboardingHook do
   defp attach_guide_hooks(%Socket{assigns: %{onboarding: %Status{}}} = socket, user) do
     socket
     |> assign(onboarding_modal?: is_nil(user.onboarding_dismissed_at))
+    |> assign(onboarding_credential_form: AgentKeyForm.new())
     |> attach_hook(:onboarding_params, :handle_params, &refresh_on_params/3)
     |> attach_hook(:onboarding_event, :handle_event, &handle_event/3)
     |> attach_hook(:onboarding_info, :handle_info, &handle_info/2)
@@ -90,6 +95,8 @@ defmodule CamelotWeb.OnboardingHook do
   # funnel built on the events around it.
   @spec capture_progress(boolean(), Status.t(), User.t()) :: :ok
   defp capture_progress(true, status, user) do
+    capture_key_form_view(status, user)
+
     capture(
       "onboarding_shown",
       user,
@@ -99,6 +106,19 @@ defmodule CamelotWeb.OnboardingHook do
 
   defp capture_progress(false, status, user) do
     capture("$set", user, %{"$set" => person_properties(status)})
+  end
+
+  # The key step used to hand off to /profile/api-keys, where opening
+  # the page showed up only as a `$pageview`. The form now renders in
+  # the guide while the step is outstanding, so the guide's own
+  # impression is the form's.
+  @spec capture_key_form_view(Status.t(), User.t()) :: :ok
+  defp capture_key_form_view(status, user) do
+    if Status.pending?(status, :claude_token) do
+      capture("credential_form_viewed", user, %{source: "onboarding_guide"})
+    else
+      :ok
+    end
   end
 
   # A user who arrives with everything already done — an
@@ -158,7 +178,48 @@ defmodule CamelotWeb.OnboardingHook do
     {:halt, go_to_step(socket, step, OnboardingComponents.fetch_step_path(step))}
   end
 
+  defp handle_event("onboarding_credential_save", %{"credential" => %{} = params}, socket) do
+    {:halt, save_agent_key(socket, params)}
+  end
+
+  defp handle_event("onboarding_credential_save", _params, socket) do
+    {:halt, save_agent_key(socket, %{})}
+  end
+
   defp handle_event(_event, _params, socket), do: {:cont, socket}
+
+  # Saving refreshes the guide in place: the step ticks, the form
+  # goes away and the user carries on from the same card, with
+  # `onboarding_step_completed` captured by the refresh itself.
+  @spec save_agent_key(Socket.t(), map()) :: Socket.t()
+  defp save_agent_key(socket, params) do
+    user = socket.assigns.current_user
+
+    params
+    |> AgentKeyForm.submit(user)
+    |> after_key_save(socket, params)
+  end
+
+  defp after_key_save({:ok, %Credential{} = credential}, socket, _params) do
+    SecretSync.reconcile(credential.user_id, credential.kind)
+
+    socket
+    |> assign(onboarding_credential_form: AgentKeyForm.new())
+    |> put_flash(:info, "Agent key saved")
+    |> refresh()
+  end
+
+  # The value is never captured — only which kind was tried and which
+  # fields the action rejected.
+  defp after_key_save({:error, form}, socket, params) do
+    capture("credential_add_failed", socket.assigns.current_user, %{
+      kind: AgentKeyForm.kind_property(params),
+      fields: AgentKeyForm.error_fields(form),
+      source: "onboarding_guide"
+    })
+
+    assign(socket, onboarding_credential_form: form)
+  end
 
   # `phx-value-step` arrives off the wire. Anything that isn't
   # a step we render is left alone rather than quietly sending

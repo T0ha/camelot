@@ -23,6 +23,7 @@ defmodule Camelot.Board.IssueComments do
   alias Camelot.Board.Task
   alias Camelot.Github.Client
   alias Camelot.Github.IssueTrust
+  alias Camelot.Github.Resolver
 
   @typedoc "A GitHub issue comment, as the REST API sends it."
   @type comment :: %{optional(String.t()) => term()}
@@ -34,17 +35,23 @@ defmodule Camelot.Board.IssueComments do
   Fetches reactions only for strangers' comments; a failed reaction
   fetch counts as no reactions, so that comment just waits for the next
   poll. Makes no call at all when the task has no issue, or when the
-  "issue" is the task's own PR (its comments are already read as PR
-  comments).
+  "issue" is the task's own PR (`own_pr?/1`).
 
   `task` must be loaded with `:project` and
   `creator: [:github_installations]`.
   """
   @spec fetch(Task.t()) :: {:ok, [comment()]} | {:error, term()}
   def fetch(%{issue_number: nil}), do: {:ok, []}
-  def fetch(%{issue_number: number, pr_number: number}), do: {:ok, []}
 
   def fetch(task) do
+    if own_pr?(task) do
+      {:ok, []}
+    else
+      fetch_window(task)
+    end
+  end
+
+  defp fetch_window(task) do
     owner = task.project.github_owner
     repo = task.project.github_repo
     opts = [installation_id: CheckPrStatus.installation_id(task)]
@@ -55,6 +62,31 @@ defmodule Camelot.Board.IssueComments do
 
       {:ok, annotate(task, window, reactions(owner, repo, ids, opts))}
     end
+  end
+
+  @doc """
+  Whether the task's "issue" is its own PR, so its comments are already
+  read as PR comments. Uses `pr_url` when it parses, because the PR may
+  live in another repo than the project's issue; falls back to
+  `pr_number` otherwise.
+  """
+  @spec own_pr?(Task.t()) :: boolean()
+  def own_pr?(task) do
+    case Resolver.parse_pr_url(task.pr_url) do
+      {:ok, {owner, repo, number}} ->
+        number == task.issue_number and same_repo?(task.project, owner, repo)
+
+      :error ->
+        task.pr_number == task.issue_number
+    end
+  end
+
+  defp same_repo?(%{github_owner: nil}, _pr_owner, _pr_repo), do: false
+  defp same_repo?(%{github_repo: nil}, _pr_owner, _pr_repo), do: false
+
+  defp same_repo?(%{github_owner: owner, github_repo: repo}, pr_owner, pr_repo) do
+    String.downcase(owner) == String.downcase(pr_owner) and
+      String.downcase(repo) == String.downcase(pr_repo)
   end
 
   @doc """

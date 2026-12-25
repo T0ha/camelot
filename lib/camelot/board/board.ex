@@ -10,7 +10,10 @@ defmodule Camelot.Board do
   require Ash.Query
 
   resources do
-    resource(Camelot.Board.Task)
+    resource Camelot.Board.Task do
+      define(:board_tasks, action: :board)
+    end
+
     resource(Camelot.Board.TaskMessage)
     resource(TaskAttachment)
     resource(Camelot.Board.TaskLink)

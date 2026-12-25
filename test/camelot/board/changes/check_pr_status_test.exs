@@ -285,8 +285,8 @@ defmodule Camelot.Board.Changes.CheckPrStatusTest do
       refute CheckPrStatus.ci_failing?([check_run("completed", "skipped")])
     end
 
-    test "completed cancelled is failing" do
-      assert CheckPrStatus.ci_failing?([check_run("completed", "cancelled")])
+    test "completed cancelled is not failing" do
+      refute CheckPrStatus.ci_failing?([check_run("completed", "cancelled")])
     end
 
     test "completed timed_out is failing" do
@@ -810,6 +810,109 @@ defmodule Camelot.Board.Changes.CheckPrStatusTest do
         end)
 
       assert log =~ "Failed to read issue comments"
+    end
+  end
+
+  describe "pr_target/1 and same_pr?/2" do
+    @project %Project{github_owner: "acme-org", github_repo: "widgets"}
+
+    test "prefers the repo in pr_url over the project's" do
+      task = %Task{
+        project: @project,
+        pr_number: 6,
+        pr_url: "https://github.com/T0ha/t0ha.github.io/pull/6"
+      }
+
+      assert {"T0ha", "t0ha.github.io", 6} = CheckPrStatus.pr_target(task)
+    end
+
+    test "falls back to the project's repo and pr_number without a pr_url" do
+      task = %Task{project: @project, pr_number: 11, pr_url: nil}
+      assert {"acme-org", "widgets", 11} = CheckPrStatus.pr_target(task)
+
+      task = %Task{project: @project, pr_number: 11, pr_url: "garbage"}
+      assert {"acme-org", "widgets", 11} = CheckPrStatus.pr_target(task)
+    end
+
+    test "is :none when nothing identifies a PR" do
+      assert :none = CheckPrStatus.pr_target(%Task{project: %Project{}, pr_number: nil})
+    end
+
+    test "installation is resolved against the pr_url owner" do
+      task = %Task{
+        project: @project,
+        pr_url: "https://github.com/other-org/x/pull/1",
+        creator: %User{
+          github_installations: [
+            %Installation{installation_id: 1, account_login: "acme-org"},
+            %Installation{installation_id: 2, account_login: "other-org"}
+          ]
+        }
+      }
+
+      assert CheckPrStatus.installation_id(task) == 2
+    end
+
+    test "same_pr?/2 compares normalized urls" do
+      task = %Task{pr_url: "https://github.com/Acme/Widgets/pull/6/"}
+
+      assert CheckPrStatus.same_pr?(task, %{"html_url" => "https://github.com/acme/widgets/pull/6"})
+      refute CheckPrStatus.same_pr?(task, %{"html_url" => "https://github.com/acme/widgets/pull/7"})
+      refute CheckPrStatus.same_pr?(task, %{"html_url" => "https://github.com/acme/other/pull/6"})
+    end
+
+    test "same_pr?/2 matches when the task has no pr_url" do
+      assert CheckPrStatus.same_pr?(%Task{pr_url: nil}, %{"html_url" => "https://github.com/a/b/pull/1"})
+    end
+  end
+
+  describe "apply_pr_state/6" do
+    setup do
+      user = user!()
+
+      {:ok, project} =
+        Ash.create(
+          Project,
+          %{
+            name: "apply-#{System.unique_integer([:positive])}",
+            path: "/tmp/apply",
+            github_owner: "acme-org",
+            github_repo: "widgets"
+          },
+          actor: user
+        )
+
+      task =
+        Ash.Seed.seed!(Task, %{
+          title: "Cross-repo PR",
+          project_id: project.id,
+          creator_id: user.id,
+          agent_id: agent!("claude_code").id,
+          stage: :pr,
+          state: :waiting_for_input,
+          pr_number: 6,
+          pr_url: "https://github.com/T0ha/t0ha.github.io/pull/6"
+        })
+
+      %{task: Ash.load!(task, [:project], authorize?: false)}
+    end
+
+    test "a merged PR with a different html_url leaves the task alone", %{task: task} do
+      pr = %{"merged" => true, "state" => "closed", "html_url" => "https://github.com/acme-org/widgets/pull/6"}
+
+      ExUnit.CaptureLog.capture_log(fn -> CheckPrStatus.apply_pr_state(task, pr, [], [], [], []) end)
+
+      reloaded = Ash.get!(Task, task.id)
+      assert reloaded.stage == :pr
+      assert reloaded.state == :waiting_for_input
+    end
+
+    test "a merged PR matching pr_url completes the task", %{task: task} do
+      pr = %{"merged" => true, "state" => "closed", "html_url" => task.pr_url}
+
+      CheckPrStatus.apply_pr_state(task, pr, [], [], [], [])
+
+      assert Ash.get!(Task, task.id).stage == :done
     end
   end
 end

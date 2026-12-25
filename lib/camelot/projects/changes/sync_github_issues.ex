@@ -5,10 +5,12 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
 
   An issue is imported once, keyed on `project_id` + `issue_number`,
   and only when the `camelot` label was applied by a member of the
-  project (`Camelot.Github.IssueTrust`). Its directive labels
-  (`Camelot.Github.IssueDirectives`) — likewise only when a member
-  applied them — pick the agent, the model, and whether planning is
-  skipped. An agent, model or credential problem is explained in an
+  project (`Camelot.Github.IssueTrust`), or by anyone before a project
+  owner 👍-ed the issue. Its directive labels
+  (`Camelot.Github.IssueDirectives`) — under the same rule — pick the
+  agent, the model, and whether planning is skipped. Without an agent
+  label, the model label picks the agent that offers that model to the
+  project owner. An agent, model or credential problem is explained in an
   issue comment instead of creating a task, and the issue is labelled
   `camelot:invalid-config`; the next sync retries it. See
   `docs/guides/github-issues-workflow.md`.
@@ -17,6 +19,7 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
 
   alias Camelot.Accounts.UserCredentials
   alias Camelot.Agents.Agent
+  alias Camelot.Agents.ModelAgents
   alias Camelot.Agents.ModelDiscovery
   alias Camelot.Board.Task
   alias Camelot.Github.Client
@@ -32,7 +35,6 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
   require Logger
 
   @sync_label "camelot"
-  @skip_plan_label "camelot:skip-plan"
   @invalid_config_label "camelot:invalid-config"
 
   @typedoc "What happened to one issue."
@@ -117,19 +119,13 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
     end
   end
 
-  # The issue's reactions only matter for a stranger's issue asking to
-  # skip planning, so every other issue is spared the extra call.
+  # An owner's 👍 on the issue vouches for the labels applied before it
+  # (`IssueTrust.owner_vouched_label?/4`) — the `camelot` label itself
+  # included — and lets a stranger's issue skip planning, so every
+  # listed issue needs its reactions.
   defp fetch_issue_reactions(project, issue, opts) do
-    issue
-    |> label?(@skip_plan_label)
-    |> issue_reactions(project, issue, opts)
-  end
-
-  defp issue_reactions(true, project, issue, opts) do
     Client.list_issue_reactions(project.github_owner, project.github_repo, issue["number"], opts)
   end
-
-  defp issue_reactions(false, _project, _issue, _opts), do: {:ok, []}
 
   defp log_import(issue, {:ok, _task}), do: Logger.info("Created task from issue ##{issue["number"]}")
 
@@ -157,38 +153,46 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
   @spec import_issue(Project.t(), map(), [map()], [map()]) :: import_result()
   def import_issue(project, issue, events, reactions) do
     project
-    |> labeled_by_trusted?(@sync_label, events)
+    |> labeled_by_trusted?(@sync_label, events, reactions)
     |> import_attached(project, issue, events, reactions)
   end
 
   defp import_attached(false, _project, _issue, _events, _reactions), do: :untrusted
 
   defp import_attached(true, project, issue, events, reactions) do
-    directives = trusted_directives(project, issue, events)
+    directives = trusted_directives(project, issue, events, reactions)
     creator = project.owner_membership.user
 
     case resolve_config(directives, creator) do
       {:ok, agent} ->
         skip_planning? = skip_planning?(project, issue, directives, reactions)
-        create_task(project, issue, agent, directives.model, skip_planning?)
+        create_task(project, issue, agent, directives, skip_planning?)
 
       {:invalid, problems} ->
         report_invalid(project, issue, problems)
     end
   end
 
-  # Only directive labels a member applied count; a stranger adding
-  # `camelot:agent:…` to someone else's issue changes nothing.
-  defp trusted_directives(project, issue, events) do
+  # Only directive labels a member applied (or an owner vouched for)
+  # count; a stranger adding `camelot:agent:…` to someone else's issue
+  # changes nothing.
+  defp trusted_directives(project, issue, events, reactions) do
     (issue["labels"] || [])
     |> IssueDirectives.label_names()
-    |> Enum.filter(&(IssueDirectives.directive?(&1) and labeled_by_trusted?(project, &1, events)))
+    |> Enum.filter(&(IssueDirectives.directive?(&1) and labeled_by_trusted?(project, &1, events, reactions)))
     |> IssueDirectives.parse()
   end
 
   # The latest `labeled` event for `label` decides, so re-applying a
-  # label after a stranger did is how a member takes it over.
-  defp labeled_by_trusted?(project, label, events) do
+  # label after a stranger did is how a member takes it over. A label
+  # a stranger (such as the GitHub App's own bot) applied also counts
+  # once an owner 👍-ed the issue after it was applied.
+  defp labeled_by_trusted?(project, label, events, reactions) do
+    labeled_by_member?(project, label, events) or
+      IssueTrust.owner_vouched_label?(label, events, reactions, project.id)
+  end
+
+  defp labeled_by_member?(project, label, events) do
     events
     |> Enum.filter(&(&1["event"] == "labeled" and get_in(&1, ["label", "name"]) == label))
     |> List.last()
@@ -218,21 +222,24 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
   @spec resolve_config(IssueDirectives.t(), Camelot.Accounts.User.t()) ::
           {:ok, Agent.t()} | {:invalid, [String.t()]}
   def resolve_config(directives, creator) do
-    with {:ok, agent} <- resolve_agent(directives.agent_slug),
+    with {:ok, agent} <-
+           resolve_agent(directives.agent_slug, directives.model, creator),
          :ok <- check_model(agent, directives.model, creator),
          :ok <- check_credentials(agent, creator) do
       {:ok, agent}
     end
   end
 
-  defp resolve_agent(nil) do
+  defp resolve_agent(nil, nil, _creator) do
     case default_agent() do
       nil -> {:invalid, ["No Agent CLI is configured in Camelot yet."]}
       agent -> {:ok, agent}
     end
   end
 
-  defp resolve_agent(slug) do
+  defp resolve_agent(nil, model, creator), do: infer_agent(model, creator)
+
+  defp resolve_agent(slug, _model, _creator) do
     case Camelot.Agents.get_agent_by_slug(slug, authorize?: false) do
       {:ok, agent} ->
         {:ok, agent}
@@ -240,6 +247,46 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
       {:error, _not_found} ->
         {:invalid, ["Unknown agent `#{slug}`. Valid agent slugs: #{code_list(agent_slugs())}."]}
     end
+  end
+
+  # No agent label but a model label: pick the agent offering that model
+  # to the project owner.
+  defp infer_agent(model, creator) do
+    listing = ModelAgents.models_by_agent(creator.id)
+
+    listing
+    |> ModelAgents.offering(model)
+    |> pick_agent(model, creator, listing)
+  end
+
+  defp pick_agent([], model, _creator, listing) do
+    offered = Enum.map_join(listing, "; ", fn {agent, models} -> "`#{agent.slug}`: #{code_list(models)}" end)
+
+    {:invalid,
+     [
+       "No agent offers model `#{model}` to the project owner. " <>
+         "Add a `camelot:agent:<slug>` label, or use one of: #{offered}."
+     ]}
+  end
+
+  defp pick_agent([agent], _model, _creator, _listing), do: {:ok, agent}
+
+  defp pick_agent(agents, model, creator, _listing) do
+    held = UserCredentials.held_kinds(creator)
+
+    agents
+    |> Enum.filter(&UserCredentials.covered?(held, &1))
+    |> pick_covered(agents, model)
+  end
+
+  defp pick_covered([agent], _agents, _model), do: {:ok, agent}
+
+  defp pick_covered(_covered, agents, model) do
+    {:invalid,
+     [
+       "Model `#{model}` is offered by several agents (#{code_list(Enum.map(agents, & &1.slug))}). " <>
+         "Add a `camelot:agent:<slug>` label to choose one."
+     ]}
   end
 
   # The same set the task form offers and `Task`'s own `next_model`
@@ -288,7 +335,9 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
      ]}
   end
 
-  defp create_task(project, issue, agent, model, skip_planning?) do
+  defp create_task(project, issue, agent, directives, skip_planning?) do
+    model = directives.model
+
     case Ash.create(
            Task,
            %{
@@ -306,7 +355,7 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
       {:ok, task} ->
         IssueAttachments.import_from_issue!(task, issue["body"])
         clear_invalid_config(project, issue)
-        capture_attached(task, model, skip_planning?)
+        capture_attached(task, directives, skip_planning?)
         {:ok, task}
 
       {:error, error} ->
@@ -314,12 +363,17 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
     end
   end
 
+  defp agent_source(%{agent_slug: nil, model: nil}), do: "default"
+  defp agent_source(%{agent_slug: nil}), do: "model"
+  defp agent_source(_directives), do: "label"
+
   defp task_title(issue), do: "GH##{issue["number"]}: #{issue["title"]}"
 
-  defp capture_attached(task, model, skip_planning?) do
+  defp capture_attached(task, directives, skip_planning?) do
     Capture.capture("issue_attached", task.creator_id, %{
       data_id: task.id,
-      has_model_label: not is_nil(model),
+      has_model_label: not is_nil(directives.model),
+      agent_source: agent_source(directives),
       skip_planning: skip_planning?
     })
   end
@@ -397,8 +451,8 @@ defmodule Camelot.Projects.Changes.SyncGithubIssues do
   end
 
   # GitHub-issue-synced tasks have no user present to pick a CLI
-  # agent, so unless a `camelot:agent:<slug>` label names one a
-  # pragmatic default is used: the first Agent CLI alphabetically by
+  # agent, so unless a `camelot:agent:<slug>` or `camelot:model:<id>`
+  # label settles it a pragmatic default is used: the first Agent CLI alphabetically by
   # slug.
   defp default_agent do
     Agent

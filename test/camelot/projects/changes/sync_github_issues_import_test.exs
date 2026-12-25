@@ -11,11 +11,11 @@ defmodule Camelot.Projects.Changes.SyncGithubIssuesImportTest do
   alias Camelot.Projects.Project
   alias Camelot.Support.StubPullRequestApi
 
-  require Ash.Query
-
   @owner_gh 1001
   @member_gh 1002
   @stranger_gh 1003
+  # A GitHub App bot account: not a Camelot user at all.
+  @bot_gh 4001
 
   setup do
     StubPullRequestApi.install()
@@ -48,13 +48,13 @@ defmodule Camelot.Projects.Changes.SyncGithubIssuesImportTest do
     %{project: project, owner: owner, agent: agent}
   end
 
-  defp test_agent!(prefix, kinds) do
+  defp test_agent!(prefix, kinds, models \\ ["model-a", "model-b"]) do
     Ash.create!(Agent, %{
       slug: "#{prefix}-#{System.unique_integer([:positive])}",
       name: prefix,
       executable: prefix,
       required_credential_kinds: kinds,
-      available_models: ["model-a", "model-b"]
+      available_models: models
     })
   end
 
@@ -210,6 +210,62 @@ defmodule Camelot.Projects.Changes.SyncGithubIssuesImportTest do
     end
   end
 
+  describe "import_issue/4 — agent inferred from model" do
+    test "picks the one agent offering the model", %{project: project} do
+      other = test_agent!("other", [:generic], ["infer-x"])
+      labels = ["camelot:model:infer-x"]
+
+      assert {:ok, task} = import!(project, issue(labels), events_by(@owner_gh, labels))
+      assert task.agent_id == other.id
+      assert task.next_model == "infer-x"
+    end
+
+    test "an unknown model comments and creates nothing", %{project: project} do
+      labels = ["camelot:model:nobody-has-this"]
+
+      assert {:invalid, [msg]} = import!(project, issue(labels), events_by(@owner_gh, labels))
+      assert msg =~ "No agent offers model"
+      assert_receive {:create_issue_comment, _, _, 42, _body, _opts}
+      assert_receive {:add_issue_labels, _, _, 42, ["camelot:invalid-config"], _opts}
+      assert Ash.read!(Task) == []
+    end
+
+    test "an agent with no models never matches", %{project: project} do
+      test_agent!("empty", [:generic], [])
+      labels = ["camelot:model:nobody-has-this"]
+
+      assert {:invalid, [msg]} = import!(project, issue(labels), events_by(@owner_gh, labels))
+      assert msg =~ "No agent offers model"
+    end
+
+    test "several agents: the one whose credentials are held wins", %{project: project} do
+      held = test_agent!("held", [:generic], ["infer-y"])
+      test_agent!("needy", [:openai_api_key], ["infer-y"])
+      labels = ["camelot:model:infer-y"]
+
+      assert {:ok, task} = import!(project, issue(labels), events_by(@owner_gh, labels))
+      assert task.agent_id == held.id
+    end
+
+    test "several agents all covered is ambiguous", %{project: project} do
+      test_agent!("one", [:generic], ["infer-z"])
+      test_agent!("two", [:generic], ["infer-z"])
+      labels = ["camelot:model:infer-z"]
+
+      assert {:invalid, [msg]} = import!(project, issue(labels), events_by(@owner_gh, labels))
+      assert msg =~ "offered by several agents"
+      assert Ash.read!(Task) == []
+    end
+
+    test "an explicit agent label is never overridden", %{project: project, agent: agent} do
+      test_agent!("other", [:generic], ["infer-w"])
+      labels = ["camelot:agent:#{agent.slug}", "camelot:model:infer-w"]
+
+      assert {:invalid, [msg]} = import!(project, issue(labels), events_by(@owner_gh, labels))
+      assert msg =~ "not available for agent"
+    end
+  end
+
   describe "import_issue/4 — skip planning" do
     test "a trusted skip-plan label starts in executing with the body as plan", %{project: project} do
       labels = ["camelot:skip-plan"]
@@ -251,6 +307,65 @@ defmodule Camelot.Projects.Changes.SyncGithubIssuesImportTest do
                import!(project, stranger_issue, events_by(@member_gh, labels), reactions)
 
       assert task.stage == :todo
+    end
+  end
+
+  describe "import_issue/4 — owner vouches for a bot issue" do
+    @bot_labels ["camelot:skip-plan", "camelot:model:model-b"]
+
+    defp bot_issue do
+      issue(@bot_labels, %{"user" => %{"id" => @bot_gh, "login" => "camelot[bot]"}})
+    end
+
+    defp owner_thumbs_up(created_at) do
+      %{"content" => "+1", "user" => %{"id" => @owner_gh}, "created_at" => created_at}
+    end
+
+    test "is untrusted without an owner's 👍", %{project: project} do
+      assert :untrusted = import!(project, bot_issue(), events_by(@bot_gh, @bot_labels))
+      assert Ash.read!(Task) == []
+    end
+
+    test "a member's 👍 does not vouch for it", %{project: project} do
+      reactions = [
+        %{"content" => "+1", "user" => %{"id" => @member_gh}, "created_at" => "2026-10-01T11:00:00Z"}
+      ]
+
+      assert :untrusted =
+               import!(project, bot_issue(), events_by(@bot_gh, @bot_labels), reactions)
+    end
+
+    test "an owner's 👍 imports it in execution with the pinned model", %{project: project} do
+      reactions = [owner_thumbs_up("2026-10-01T11:00:00Z")]
+
+      assert {:ok, task} =
+               import!(project, bot_issue(), events_by(@bot_gh, @bot_labels), reactions)
+
+      assert task.stage == :executing
+      assert task.plan == "Build the widget page."
+      assert task.next_model == "model-b"
+    end
+
+    test "a model label the bot adds after the 👍 is ignored", %{project: project} do
+      events = [
+        labeled("camelot", @bot_gh, "2026-10-01T10:00:00Z"),
+        labeled("camelot:skip-plan", @bot_gh, "2026-10-01T10:00:00Z"),
+        labeled("camelot:model:model-b", @bot_gh, "2026-10-01T12:00:00Z")
+      ]
+
+      reactions = [owner_thumbs_up("2026-10-01T11:00:00Z")]
+
+      assert {:ok, task} = import!(project, bot_issue(), events, reactions)
+
+      assert task.stage == :executing
+      assert is_nil(task.next_model)
+    end
+
+    test "a camelot label the bot adds after the 👍 is not imported", %{project: project} do
+      events = [labeled("camelot", @bot_gh, "2026-10-01T12:00:00Z")]
+      reactions = [owner_thumbs_up("2026-10-01T11:00:00Z")]
+
+      assert :untrusted = import!(project, issue([]), events, reactions)
     end
   end
 

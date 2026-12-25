@@ -18,7 +18,7 @@ defmodule CamelotWeb.AuthController do
   @spec success(
           Plug.Conn.t(),
           {atom(), atom()},
-          Ash.Resource.record(),
+          Ash.Resource.Record.t(),
           String.t() | nil
         ) :: Plug.Conn.t()
   def success(conn, {:github, :callback}, %User{} = user, _token) do
@@ -50,6 +50,15 @@ defmodule CamelotWeb.AuthController do
     conn
     |> put_flash(:error, failure_message(reason))
     |> redirect(to: ~p"/sign-in")
+  end
+
+  @doc """
+  Redirects a legacy `/magic_link/:token` link to the magic-link
+  strategy's GET sign-in endpoint, which signs the user in directly.
+  """
+  @spec magic_link(Plug.Conn.t(), map()) :: Plug.Conn.t()
+  def magic_link(conn, %{"token" => token}) do
+    redirect(conn, to: ~p"/auth/user/magic_link?#{[token: token]}")
   end
 
   @spec sign_out(Plug.Conn.t(), map()) :: Plug.Conn.t()

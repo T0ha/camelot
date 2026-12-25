@@ -74,7 +74,7 @@ defmodule Camelot.Board.RecurrenceRuleTest do
     now = DateTime.utc_now()
 
     DateTime.after?(datetime, now) and
-      DateTime.before?(datetime, DateTime.add(now, 86_400, :second))
+      DateTime.before?(datetime, DateTime.shift(now, day: 1))
   end
 
   describe ":create" do
@@ -231,7 +231,7 @@ defmodule Camelot.Board.RecurrenceRuleTest do
 
       task
       |> Ash.update!(
-        %{start_at: task.start_at, deadline_at: DateTime.add(task.start_at, 3600, :second)},
+        %{start_at: task.start_at, deadline_at: DateTime.shift(task.start_at, hour: 1)},
         action: :set_schedule
       )
       |> finish!()

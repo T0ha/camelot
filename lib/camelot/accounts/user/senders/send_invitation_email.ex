@@ -12,7 +12,7 @@ defmodule Camelot.Accounts.User.Senders.SendInvitationEmail do
 
   alias Camelot.Mailer.Layout
 
-  @spec deliver(Ash.Resource.record()) :: :ok
+  @spec deliver(Ash.Resource.Record.t()) :: :ok
   def deliver(user) do
     email = to_string(user.email)
 

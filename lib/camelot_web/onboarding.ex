@@ -25,6 +25,19 @@ defmodule CamelotWeb.Onboarding do
 
   require Ash.Query
 
+  # The step id stays `:claude_token` so PostHog person properties
+  # recorded before other agents were offered remain comparable, but
+  # any key an agent CLI reads completes it: a Codex or Kimi user has
+  # nothing left to do here.
+  @agent_key_kinds [:claude_api_key, :openai_api_key, :kimi_api_key]
+
+  @doc """
+  Credential kinds that complete the `:claude_token` step — the
+  keys an agent CLI authenticates with.
+  """
+  @spec agent_key_kinds() :: [atom()]
+  def agent_key_kinds, do: @agent_key_kinds
+
   @doc """
   Current setup status for `user`, one query per applicable
   step.
@@ -67,7 +80,7 @@ defmodule CamelotWeb.Onboarding do
   defp recheck({step, false}, user), do: {step, done?(step, user)}
 
   defp done?(:github, user), do: github_connected?(user)
-  defp done?(:claude_token, user), do: claude_token?(user)
+  defp done?(:claude_token, user), do: agent_key?(user)
   defp done?(:project, user), do: project?(user)
   defp done?(:task, user), do: task?(user)
 
@@ -96,9 +109,9 @@ defmodule CamelotWeb.Onboarding do
   # `Credential` runs with `authorizers: []`, so the
   # user_id filter here *is* the access control — never
   # drop it, and never load the encrypted `:value`.
-  defp claude_token?(%User{id: user_id}) do
+  defp agent_key?(%User{id: user_id}) do
     Credential
-    |> Ash.Query.filter(user_id == ^user_id and kind == :claude_api_key)
+    |> Ash.Query.filter(user_id == ^user_id and kind in @agent_key_kinds)
     |> Ash.exists?()
   end
 

@@ -196,4 +196,31 @@ defmodule Camelot.Board.IssueCommentsTest do
       assert IssueComments.fetch(%{task | issue_number: 4, pr_number: 4}) == {:ok, []}
     end
   end
+
+  describe "own_pr?/1" do
+    @project %Project{github_owner: "Acme", github_repo: "Landing"}
+
+    test "is true when the PR is the issue in the project repo" do
+      assert IssueComments.own_pr?(%Task{project: @project, issue_number: 4, pr_number: 4})
+
+      assert IssueComments.own_pr?(%Task{
+               project: @project,
+               issue_number: 4,
+               pr_url: "https://github.com/acme/landing/pull/4"
+             })
+    end
+
+    test "is false for a different number" do
+      refute IssueComments.own_pr?(%Task{project: @project, issue_number: 3, pr_number: 4})
+    end
+
+    test "is false when the PR lives in another repo" do
+      refute IssueComments.own_pr?(%Task{
+               project: @project,
+               issue_number: 4,
+               pr_number: 4,
+               pr_url: "https://github.com/acme/site/pull/4"
+             })
+    end
+  end
 end

@@ -34,7 +34,8 @@ defmodule Camelot.Board.UsageLimitPause do
   Pauses `task_id` after a usage-limit rejection from `kind`'s
   provider. When the task's creator has a `Credential` row for that
   kind, it is marked usage-limited and every other `:queued` task of
-  theirs whose agent requires the same kind is paused too; a token
+  theirs whose agent requires the same kind is paused too; siblings
+  scheduled to start after the reset are left queued; a token
   supplied only via env var (no `Credential` row) pauses just this
   one task. Either way, one pause email is enqueued for the owner.
   """
@@ -50,7 +51,7 @@ defmodule Camelot.Board.UsageLimitPause do
 
       credential ->
         mark_credential_limited(credential, reset_at, window)
-        task |> sibling_tasks(kind) |> Enum.each(&pause_task(&1, reset_at, reason))
+        task |> sibling_tasks(kind, reset_at) |> Enum.each(&pause_task(&1, reset_at, reason))
         pause_task(task, reset_at, reason)
     end
 
@@ -188,13 +189,19 @@ defmodule Camelot.Board.UsageLimitPause do
   # requires `kind` — small per-user scale, so an in-memory filter
   # after the (indexed) creator_id/state read is simpler than an expr
   # join against the array-typed `required_credential_kinds`.
-  defp sibling_tasks(%Task{id: id, creator_id: creator_id}, kind) do
+  # Siblings scheduled to start after `reset_at` stay queued: the
+  # credential is clear before they are due.
+  defp sibling_tasks(%Task{id: id, creator_id: creator_id}, kind, reset_at) do
     Task
     |> Ash.Query.filter(creator_id == ^creator_id and state == :queued and id != ^id)
     |> Ash.Query.load(:agent)
     |> Ash.read!(authorize?: false)
     |> Enum.filter(&requires_kind?(&1.agent, kind))
+    |> Enum.reject(&starts_after?(&1, reset_at))
   end
+
+  defp starts_after?(%Task{start_at: %DateTime{} = start_at}, reset_at), do: DateTime.after?(start_at, reset_at)
+  defp starts_after?(_task, _reset_at), do: false
 
   defp paused_siblings(%Task{id: id, creator_id: creator_id}, kind) do
     Task

@@ -49,7 +49,7 @@ defmodule Camelot.Board.UsageLimitPauseTest do
       sibling = create_task(ctx)
       other_user_task = create_task(%{project: ctx.project, user: user!()})
 
-      reset_at = DateTime.add(DateTime.utc_now(), 3600, :second)
+      reset_at = DateTime.shift(DateTime.utc_now(), hour: 1)
 
       assert :ok = UsageLimitPause.pause(task.id, :claude_api_key, info(reset_at))
 
@@ -60,6 +60,31 @@ defmodule Camelot.Board.UsageLimitPauseTest do
       credential = Ash.get!(Credential, Credential.for_user_and_kind(ctx.user.id, :claude_api_key).id)
       assert credential.usage_limited_until
       assert credential.usage_limit_window == "5h"
+    end
+
+    test "leaves a queued sibling whose start_at is after the reset alone", ctx do
+      credential!(ctx.user, :claude_api_key)
+      reset_at = DateTime.shift(DateTime.utc_now(), hour: 1)
+      task = create_task(ctx)
+      sibling = create_task(ctx, %{start_at: DateTime.shift(reset_at, day: 1)})
+
+      assert :ok = UsageLimitPause.pause(task.id, :claude_api_key, info(reset_at))
+
+      assert Ash.get!(Task, task.id).state == :paused
+      sibling = Ash.get!(Task, sibling.id)
+      assert sibling.state == :queued
+      assert sibling.paused_until == nil
+    end
+
+    test "pauses a queued sibling whose start_at is before the reset", ctx do
+      credential!(ctx.user, :claude_api_key)
+      reset_at = DateTime.shift(DateTime.utc_now(), hour: 1)
+      task = create_task(ctx)
+      sibling = create_task(ctx, %{start_at: DateTime.shift(DateTime.utc_now(), minute: 1)})
+
+      assert :ok = UsageLimitPause.pause(task.id, :claude_api_key, info(reset_at))
+
+      assert Ash.get!(Task, sibling.id).state == :paused
     end
 
     test "an estimated quota-window reset defers to the known reset date", ctx do
@@ -75,7 +100,7 @@ defmodule Camelot.Board.UsageLimitPauseTest do
           :manual
         )
 
-      guess = DateTime.add(DateTime.utc_now(), 86_400, :second)
+      guess = DateTime.shift(DateTime.utc_now(), day: 1)
 
       assert :ok =
                UsageLimitPause.pause(
@@ -102,7 +127,7 @@ defmodule Camelot.Board.UsageLimitPauseTest do
           :manual
         )
 
-      guess = DateTime.add(DateTime.utc_now(), 3600, :second)
+      guess = DateTime.shift(DateTime.utc_now(), hour: 1)
 
       assert :ok =
                UsageLimitPause.pause(
@@ -153,8 +178,8 @@ defmodule Camelot.Board.UsageLimitPauseTest do
       credential = credential!(ctx.user, :claude_api_key)
       task = create_task(ctx)
 
-      past = DateTime.add(DateTime.utc_now(), -60, :second)
-      future = DateTime.add(DateTime.utc_now(), 3600, :second)
+      past = DateTime.shift(DateTime.utc_now(), minute: -1)
+      future = DateTime.shift(DateTime.utc_now(), hour: 1)
 
       {:ok, _} =
         Ash.update(
@@ -186,8 +211,8 @@ defmodule Camelot.Board.UsageLimitPauseTest do
       credential = credential!(ctx.user, :claude_api_key)
       task = create_task(ctx)
 
-      past = DateTime.add(DateTime.utc_now(), -60, :second)
-      still_future = DateTime.add(DateTime.utc_now(), 3600, :second)
+      past = DateTime.shift(DateTime.utc_now(), minute: -1)
+      still_future = DateTime.shift(DateTime.utc_now(), hour: 1)
 
       {:ok, _} =
         Ash.update(
@@ -207,7 +232,7 @@ defmodule Camelot.Board.UsageLimitPauseTest do
 
     test "enqueues one resume email per owner", ctx do
       task = create_task(ctx)
-      past = DateTime.add(DateTime.utc_now(), -60, :second)
+      past = DateTime.shift(DateTime.utc_now(), minute: -1)
 
       {:ok, _} =
         Ash.update(task, %{paused_until: past, pause_reason: "usage limit"}, action: :pause_for_usage_limit)
@@ -224,7 +249,7 @@ defmodule Camelot.Board.UsageLimitPauseTest do
   describe "resume_now/1" do
     test "clears the credential and resumes every paused sibling immediately", ctx do
       credential = credential!(ctx.user, :claude_api_key)
-      future = DateTime.add(DateTime.utc_now(), 3600, :second)
+      future = DateTime.shift(DateTime.utc_now(), hour: 1)
 
       {:ok, _} =
         Ash.update(
@@ -250,7 +275,7 @@ defmodule Camelot.Board.UsageLimitPauseTest do
     end
 
     test "with no Credential row, resumes just this task", ctx do
-      future = DateTime.add(DateTime.utc_now(), 3600, :second)
+      future = DateTime.shift(DateTime.utc_now(), hour: 1)
       task = create_task(ctx)
       sibling = create_task(ctx)
 

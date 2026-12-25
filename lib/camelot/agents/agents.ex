@@ -13,4 +13,8 @@ defmodule Camelot.Agents do
     resource(Camelot.Agents.UsagePolicy)
     resource(Camelot.Agents.UsageSnapshot)
   end
+
+  @doc "See `Camelot.Agents.ModelAgents.agents_offering_model/2`."
+  defdelegate agents_offering_model(model, user_id),
+    to: Camelot.Agents.ModelAgents
 end

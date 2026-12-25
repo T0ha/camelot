@@ -10,7 +10,10 @@ import Config
 config :ash,
   include_embedded_source_by_default?: false,
   default_page_type: :keyset,
-  policies: [no_filter_static_forbidden_reads?: false]
+  policies: [no_filter_static_forbidden_reads?: false],
+  # Required since Ash 3.40: count string length in codepoints, matching
+  # Postgres, so max_length bounds stored size (GHSA-cwjv-574p-59f6).
+  default_string_length_count: :codepoints
 
 # Magic links sign the user in on GET of the magic-link URL, with no
 # intermediate "Sign In" button page (`require_interaction?` is unset on
@@ -153,6 +156,7 @@ config :camelot, :telemetry,
 config :camelot, :token_signing_secret, "dev-only-signing-secret-change-in-prod"
 
 config :camelot,
+  magic_link_enabled: true,
   ecto_repos: [Camelot.Repo],
   generators: [timestamp_type: :utc_datetime],
   ash_domains: [
