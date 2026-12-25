@@ -11,6 +11,9 @@
   <img src="https://img.shields.io/badge/version-0.1.0--alpha-blue?style=flat-square" alt="Version">
   <img src="https://img.shields.io/github/license/T0ha/camelot?style=flat-square" alt="License">
   <img src="https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat-square" alt="PRs Welcome">
+  <a href="https://ko-fi.com/war1and">
+    <img src="https://img.shields.io/badge/Ko--fi-support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white" alt="Support on Ko-fi">
+  </a>
 </p>
 
 <p align="center">
@@ -214,6 +217,11 @@ PRs welcome — see the roadmap above for ideas.
 
 Branching model, CI pipelines and the release flow are documented in
 [docs/contributing.md](docs/contributing.md).
+
+## Support
+
+If Camelot AI is useful to you, you can support its development on
+[Ko-fi](https://ko-fi.com/war1and).
 
 ## License
 
