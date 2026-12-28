@@ -178,6 +178,15 @@ defmodule CamelotWeb.DocsControllerTest do
         assert body =~ ~s(href="https://camelotai.tech/")
       end
     end
+
+    test "every docs page links to the author's Ko-fi page", %{conn: conn} do
+      for path <- ["/", "/migration/from-vibe-kanban"] do
+        body = conn |> get(path) |> html_response(200)
+
+        assert body =~ ~s(href="https://ko-fi.com/war1and")
+        assert body =~ "Support the author on Ko-fi"
+      end
+    end
   end
 
   describe "GET /sitemap.xml" do
