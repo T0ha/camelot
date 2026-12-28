@@ -46,9 +46,13 @@ to approve tool requests at):
 
 | Stage | Mode | Extra |
 |-------|------|-------|
-| planning | `--mode plan` | `--json-schema` — the plan-or-question contract from [Planning output contract](../planning-output-contract.md) |
-| executing | `--mode accept-edits` | |
-| pr | `--mode accept-edits` | |
+| planning | `--mode plan` | `--json-schema` — the planning result object |
+| executing | `--mode accept-edits` | `--json-schema` — the executing result object |
+| pr | `--mode accept-edits` | `--json-schema` — the pr result object |
+
+Every stage ends with the result object described in
+[Agent output contract](../agent-output-contract.md); Camelot never
+parses the agent's prose.
 
 `agy` has no `--append-system-prompt` flag, so each stage's system
 prompt is prepended to the prompt itself. The text lives in the

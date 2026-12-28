@@ -14,7 +14,8 @@ defmodule Camelot.Agents.AntigravityDefaults do
 
     * like Claude Code it takes the prompt as the value of `-p`, emits
       line-delimited JSON under `--output-format stream-json`, and
-      takes the planning schema inline via `--json-schema`;
+      takes each stage's result-object schema inline via
+      `--json-schema`;
 
     * like Codex it has no `--append-system-prompt` equivalent, so the
       per-stage system prompt is delivered by
@@ -28,6 +29,8 @@ defmodule Camelot.Agents.AntigravityDefaults do
   checkout — override `permission_args_by_stage` per project (or per
   agent, at `/agents`) to tighten that.
   """
+
+  alias Camelot.Runtime.OutputContract
 
   @base_args [
     "--output-format",
@@ -143,57 +146,59 @@ defmodule Camelot.Agents.AntigravityDefaults do
   @spec runner_image() :: String.t()
   def runner_image, do: "ghcr.io/t0ha/camelot-runner-agy:latest"
 
-  @planning_system_prompt "You are in planning mode: investigate the " <>
-                            "repository read-only and do not modify, " <>
-                            "create, or delete any file. Your final answer " <>
-                            "is validated against a JSON Schema. Set " <>
-                            ~s(decision="plan" with the complete ) <>
-                            "implementation plan in Markdown under `plan` " <>
-                            "when you are ready for approval, or " <>
-                            ~s(decision="question" with specific questions ) <>
-                            "under `questions` when you need input or a " <>
-                            "decision before planning can complete."
+  @planning_system_prompt_head "You are in planning mode: investigate the " <>
+                                 "repository read-only and do not modify, " <>
+                                 "create, or delete any file. "
 
   @doc "Literal default system prompt for the planning run."
   @spec planning_system_prompt() :: String.t()
-  def planning_system_prompt, do: @planning_system_prompt
+  def planning_system_prompt do
+    @planning_system_prompt_head <> result_instructions(:planning)
+  end
 
   @doc "Slug of the `PromptTemplate` row holding the planning system prompt."
   @spec planning_system_prompt_slug() :: String.t()
   def planning_system_prompt_slug, do: "agy_planning_system_prompt"
 
-  @execution_system_prompt "You are running fully autonomously in a " <>
-                             "headless, single-turn session: there is no " <>
-                             "interactive user to answer you and no follow-up " <>
-                             "turn, so you must complete the whole task before " <>
-                             "your turn ends. Do NOT run any command in the " <>
-                             "background; run every command (tests, builds, " <>
-                             "git) synchronously and wait for it to finish " <>
-                             "inline. Do NOT stop to wait for a notification, " <>
-                             "approval, or confirmation — the plan is already " <>
-                             "approved. Finish the task by opening a pull " <>
-                             "request with `gh pr create`, and print the " <>
-                             "resulting PR URL as the last line of your final " <>
-                             "message so it is captured."
+  @execution_system_prompt_head "You are running fully autonomously in a " <>
+                                  "headless, single-turn session: there is no " <>
+                                  "interactive user to answer you and no " <>
+                                  "follow-up turn, so you must complete the " <>
+                                  "whole task before your turn ends. Do NOT " <>
+                                  "run any command in the background; run " <>
+                                  "every command (tests, builds, git) " <>
+                                  "synchronously and wait for it to finish " <>
+                                  "inline. Do NOT stop to wait for a " <>
+                                  "notification, approval, or confirmation — " <>
+                                  "the plan is already approved. Finish the " <>
+                                  "task by opening a pull request with " <>
+                                  "`gh pr create`, then end by returning the " <>
+                                  "result object. "
 
   @doc "Literal default system prompt for the execution run."
   @spec execution_system_prompt() :: String.t()
-  def execution_system_prompt, do: @execution_system_prompt
+  def execution_system_prompt do
+    @execution_system_prompt_head <> result_instructions(:executing)
+  end
 
   @doc "Slug of the `PromptTemplate` row holding the execution system prompt."
   @spec execution_system_prompt_slug() :: String.t()
   def execution_system_prompt_slug, do: "agy_execution_system_prompt"
 
-  @pr_system_prompt "You are addressing review feedback and CI failures on " <>
-                      "an existing pull request, autonomously and in a " <>
-                      "single turn. Push your fixes to the pull request's " <>
-                      "own branch — do not open a second pull request — and " <>
-                      "print the pull request URL as the last line of your " <>
-                      "final message."
+  @pr_system_prompt_head "You are addressing review feedback and CI " <>
+                           "failures on an existing pull request, " <>
+                           "autonomously and in a single turn. Push your " <>
+                           "fixes to the pull request's own branch — do not " <>
+                           "open a second pull request — then end by " <>
+                           "returning the result object. "
 
   @doc "Literal default system prompt for the pr-review run."
   @spec pr_system_prompt() :: String.t()
-  def pr_system_prompt, do: @pr_system_prompt
+  def pr_system_prompt, do: @pr_system_prompt_head <> result_instructions(:pr)
+
+  defp result_instructions(stage) do
+    "Your final answer is validated against a JSON Schema. " <> OutputContract.decision_guide(stage) <> ""
+  end
 
   @doc "Slug of the `PromptTemplate` row holding the pr-review system prompt."
   @spec pr_system_prompt_slug() :: String.t()
@@ -201,51 +206,21 @@ defmodule Camelot.Agents.AntigravityDefaults do
 
   @doc """
   JSON Schema (encoded string) passed inline as `--json-schema` for
-  planning. The result event then carries the validated object under
+  `stage`. The result event then carries the validated object under
   `structured_output`, which `Camelot.Runtime.OutputParser` surfaces
   as `structured` — the contract described in
-  `docs/planning-output-contract.md`.
+  `docs/agent-output-contract.md`.
   """
-  @spec planning_json_schema() :: String.t()
-  def planning_json_schema do
-    Jason.encode!(%{
-      "type" => "object",
-      "properties" => %{
-        "decision" => %{
-          "type" => "string",
-          "enum" => ["plan", "question"],
-          "description" =>
-            ~s(Use "plan" when you have a complete implementation plan ) <>
-              ~s(ready for approval. Use "question" when you need input, a ) <>
-              ~s(decision, or clarification from the user before the plan ) <>
-              ~s(can be finalized.)
-        },
-        "plan" => %{
-          "type" => "string",
-          "description" =>
-            ~s(The full implementation plan in Markdown. Required when ) <>
-              ~s(decision is "plan".)
-        },
-        "questions" => %{
-          "type" => "array",
-          "items" => %{"type" => "string"},
-          "description" =>
-            ~s(One clarifying question per item. Required when decision ) <>
-              ~s(is "question".)
-        }
-      },
-      "required" => ["decision"]
-    })
-  end
+  @spec json_schema(OutputContract.stage()) :: String.t()
+  def json_schema(stage), do: OutputContract.json_schema(stage)
 
   @doc """
   Per-stage mode/permission args for the `antigravity` template.
 
-  Planning runs in `--mode plan` with the inline planning schema;
-  executing and pr need to write files, run builds, and push, so they
+  Planning runs in `--mode plan`; executing and pr need to write files, run builds, and push, so they
   run in `--mode accept-edits`. Every stage carries
   `--dangerously-skip-permissions` because there is no TTY to approve
-  a tool request at.
+  a tool request at, and every stage carries its result-object schema.
   """
   @spec permission_args_by_stage() :: %{optional(String.t()) => [String.t()]}
   def permission_args_by_stage do
@@ -255,14 +230,22 @@ defmodule Camelot.Agents.AntigravityDefaults do
         "plan",
         "--dangerously-skip-permissions",
         "--json-schema",
-        planning_json_schema()
+        json_schema(:planning)
       ],
       "executing" => [
         "--mode",
         "accept-edits",
-        "--dangerously-skip-permissions"
+        "--dangerously-skip-permissions",
+        "--json-schema",
+        json_schema(:executing)
       ],
-      "pr" => ["--mode", "accept-edits", "--dangerously-skip-permissions"]
+      "pr" => [
+        "--mode",
+        "accept-edits",
+        "--dangerously-skip-permissions",
+        "--json-schema",
+        json_schema(:pr)
+      ]
     }
   end
 
@@ -281,28 +264,6 @@ defmodule Camelot.Agents.AntigravityDefaults do
       "pr" => "{{prompt:#{pr_system_prompt_slug()}}}"
     }
   end
-
-  @question_phrases [
-    "could you",
-    "can you",
-    "please provide",
-    "please clarify",
-    "please specify",
-    "what would",
-    "which approach",
-    "do you want",
-    "would you like",
-    "waiting for",
-    "need more information",
-    "let me know"
-  ]
-
-  @doc """
-  Phrases marking planning output as a clarifying question — the
-  fallback for a run whose structured decision is missing.
-  """
-  @spec question_phrases() :: [String.t()]
-  def question_phrases, do: @question_phrases
 
   @doc """
   Output parser for this CLI: the `--output-format stream-json` event

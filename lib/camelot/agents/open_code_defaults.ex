@@ -32,11 +32,15 @@ defmodule Camelot.Agents.OpenCodeDefaults do
 
     * There is no system-prompt flag and no schema flag, so the
       per-stage system prompt is prepended to the prompt by
-      `Camelot.Runtime.AgentConfig` (as for Codex and Kimi), and the
-      planning decision contract is spelled out in that prompt.
+      `Camelot.Runtime.AgentConfig` (as for Codex and Kimi), and
+      each stage's result object
+      (`Camelot.Runtime.OutputContract.bare_object_instructions/1`) is
+      spelled out in that prompt.
 
-  See `docs/agents/opencode.md`.
+  See `docs/agents/opencode.md` and `docs/agent-output-contract.md`.
   """
+
+  alias Camelot.Runtime.OutputContract
 
   @doc "CLI binary name."
   @spec executable() :: String.t()
@@ -147,64 +151,61 @@ defmodule Camelot.Agents.OpenCodeDefaults do
   @spec planning_agent() :: String.t()
   def planning_agent, do: "camelot-plan"
 
-  @planning_system_prompt "You are in planning mode: investigate the " <>
-                            "repository read-only and do not modify, " <>
-                            "create, or delete any file. You cannot ask " <>
-                            "the user anything with a tool; put every " <>
-                            "question in your answer instead. Answer with " <>
-                            "ONLY a JSON object as your final message — " <>
-                            "no prose, no code fences. Its shape is " <>
-                            ~s({"decision": "plan" | "question", ) <>
-                            ~s("plan": string | null, ) <>
-                            ~s("questions": [string] | null}. Set ) <>
-                            ~s("decision" to "plan" with the complete ) <>
-                            "implementation plan in Markdown under " <>
-                            ~s("plan" when you are ready for approval, or ) <>
-                            ~s(to "question" with specific questions under ) <>
-                            ~s("questions" when you need input or a ) <>
-                            "decision before planning can complete. Set " <>
-                            "the field you are not using to null."
+  @planning_system_prompt_head "You are in planning mode: investigate the " <>
+                                 "repository read-only and do not modify, " <>
+                                 "create, or delete any file. You cannot ask " <>
+                                 "the user anything with a tool; put every " <>
+                                 "question in your answer instead. "
 
   @doc "Literal default system prompt for the planning run."
   @spec planning_system_prompt() :: String.t()
-  def planning_system_prompt, do: @planning_system_prompt
+  def planning_system_prompt do
+    @planning_system_prompt_head <> result_instructions(:planning)
+  end
 
   @doc "Slug of the `PromptTemplate` row holding the planning system prompt."
   @spec planning_system_prompt_slug() :: String.t()
   def planning_system_prompt_slug, do: "opencode_planning_system_prompt"
 
-  @execution_system_prompt "You are running fully autonomously in a " <>
-                             "headless, single-turn session: there is no " <>
-                             "interactive user to answer you and no follow-up " <>
-                             "turn, so you must complete the whole task before " <>
-                             "your turn ends. Do NOT run any command in the " <>
-                             "background; run every command (tests, builds, " <>
-                             "git) synchronously and wait for it to finish " <>
-                             "inline. Do NOT stop to wait for a notification, " <>
-                             "approval, or confirmation — the plan is already " <>
-                             "approved. Finish the task by opening a pull " <>
-                             "request with `gh pr create`, and print the " <>
-                             "resulting PR URL as the last line of your final " <>
-                             "message so it is captured."
+  @execution_system_prompt_head "You are running fully autonomously in a " <>
+                                  "headless, single-turn session: there is no " <>
+                                  "interactive user to answer you and no " <>
+                                  "follow-up turn, so you must complete the " <>
+                                  "whole task before your turn ends. Do NOT " <>
+                                  "run any command in the background; run " <>
+                                  "every command (tests, builds, git) " <>
+                                  "synchronously and wait for it to finish " <>
+                                  "inline. Do NOT stop to wait for a " <>
+                                  "notification, approval, or confirmation — " <>
+                                  "the plan is already approved. Finish the " <>
+                                  "task by opening a pull request with " <>
+                                  "`gh pr create`, then end by returning the " <>
+                                  "result object. "
 
   @doc "Literal default system prompt for the execution run."
   @spec execution_system_prompt() :: String.t()
-  def execution_system_prompt, do: @execution_system_prompt
+  def execution_system_prompt do
+    @execution_system_prompt_head <> result_instructions(:executing)
+  end
 
   @doc "Slug of the `PromptTemplate` row holding the execution system prompt."
   @spec execution_system_prompt_slug() :: String.t()
   def execution_system_prompt_slug, do: "opencode_execution_system_prompt"
 
-  @pr_system_prompt "You are addressing review feedback and CI failures on " <>
-                      "an existing pull request, autonomously and in a " <>
-                      "single turn. Push your fixes to the pull request's " <>
-                      "own branch — do not open a second pull request — and " <>
-                      "print the pull request URL as the last line of your " <>
-                      "final message."
+  @pr_system_prompt_head "You are addressing review feedback and CI " <>
+                           "failures on an existing pull request, " <>
+                           "autonomously and in a single turn. Push your " <>
+                           "fixes to the pull request's own branch — do not " <>
+                           "open a second pull request — then end by " <>
+                           "returning the result object. "
 
   @doc "Literal default system prompt for the pr-review run."
   @spec pr_system_prompt() :: String.t()
-  def pr_system_prompt, do: @pr_system_prompt
+  def pr_system_prompt, do: @pr_system_prompt_head <> result_instructions(:pr)
+
+  # OpenCode has no schema flag, so the result object's shape is spelled
+  # out in the prompt.
+  defp result_instructions(stage), do: OutputContract.bare_object_instructions(stage)
 
   @doc "Slug of the `PromptTemplate` row holding the pr-review system prompt."
   @spec pr_system_prompt_slug() :: String.t()
@@ -249,29 +250,6 @@ defmodule Camelot.Agents.OpenCodeDefaults do
       "pr" => "{{prompt:#{pr_system_prompt_slug()}}}"
     }
   end
-
-  @question_phrases [
-    "could you",
-    "can you",
-    "please provide",
-    "please clarify",
-    "please specify",
-    "what would",
-    "which approach",
-    "do you want",
-    "would you like",
-    "waiting for",
-    "need more information",
-    "let me know"
-  ]
-
-  @doc """
-  Phrases marking planning output as a clarifying question — the
-  fallback for a planning answer that didn't decode to the JSON
-  decision object.
-  """
-  @spec question_phrases() :: [String.t()]
-  def question_phrases, do: @question_phrases
 
   @doc """
   Output parser for this CLI: the `run --format json` event stream.

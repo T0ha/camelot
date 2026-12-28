@@ -114,8 +114,7 @@ iex> Ash.create!(Camelot.Agents.Agent, %{
 ...>   runner_image: "alpine:latest",
 ...>   runner_resources: %{"cpu" => "0.5", "memory" => "256M"},
 ...>   required_credential_kinds: [],
-...>   parser: :raw_text,
-...>   pr_url_pattern: "x^"
+...>   parser: :raw_text
 ...> })
 ```
 
@@ -132,8 +131,7 @@ iex> Ash.create!(Camelot.Agents.Agent, %{
 ...>   runner_image: "camelot/runner-claude:dev",
 ...>   runner_resources: %{"cpu" => "1.0", "memory" => "1G"},
 ...>   required_credential_kinds: [:claude_api_key],
-...>   parser: :claude_code_json,
-...>   pr_url_pattern: "https://github\\.com/[^\\s]+/pull/(\\d+)"
+...>   parser: :claude_code_json
 ...> })
 ```
 

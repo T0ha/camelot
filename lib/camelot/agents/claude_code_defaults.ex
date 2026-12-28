@@ -2,9 +2,11 @@ defmodule Camelot.Agents.ClaudeCodeDefaults do
   @moduledoc """
   Canonical CLI defaults for the built-in `claude_code` agent template.
 
-  Single source of truth for the planning-stage structured-output
-  contract so the seed script, the data migration, and the regression
-  tests never drift. See `docs/planning-output-contract.md`.
+  Every stage ends with the result object defined by
+  `Camelot.Runtime.OutputContract`, delivered through `--json-schema`
+  (Claude Code's injected `StructuredOutput` tool) so the seed
+  script, the data migration, and the regression tests never drift.
+  See `docs/agent-output-contract.md`.
 
   The `*_system_prompt/0` functions below return the literal default
   body for each stage's `--append-system-prompt` text. They are the
@@ -15,6 +17,8 @@ defmodule Camelot.Agents.ClaudeCodeDefaults do
   `/prompts`, not here.
   """
 
+  alias Camelot.Runtime.OutputContract
+
   @planning_system_prompt "You are in planning mode: investigate the " <>
                             "repository read-only, then deliver your result " <>
                             "by calling the StructuredOutput tool. Set " <>
@@ -22,8 +26,10 @@ defmodule Camelot.Agents.ClaudeCodeDefaults do
                             "when you are ready for approval, or " <>
                             ~s(decision="question" with specific questions ) <>
                             "when you need input or a decision before " <>
-                            "planning can complete. Never ask questions as " <>
-                            "plain assistant text; always use StructuredOutput."
+                            "planning can complete. If you wrote the " <>
+                            "complete plan to a file, set plan_file to its " <>
+                            "absolute path. Never ask questions as plain " <>
+                            "assistant text; always use StructuredOutput."
 
   @doc "Literal default system prompt for the planning run."
   @spec planning_system_prompt() :: String.t()
@@ -82,68 +88,49 @@ defmodule Camelot.Agents.ClaudeCodeDefaults do
                              "wait for a notification, approval, or " <>
                              "confirmation — the plan is already approved. " <>
                              "Finish the task by opening a pull request with " <>
-                             "`gh pr create`, and print the resulting PR URL " <>
-                             "as the last line of your final message so it is " <>
-                             "captured."
+                             "`gh pr create`, then end by returning the " <>
+                             "result object through the StructuredOutput " <>
+                             "tool. "
 
   @doc "Literal default system prompt for the execution run."
   @spec execution_system_prompt() :: String.t()
-  def execution_system_prompt, do: @execution_system_prompt
+  def execution_system_prompt do
+    @execution_system_prompt <> OutputContract.decision_guide(:executing)
+  end
 
   @doc "Slug of the `PromptTemplate` row holding the execution system prompt."
   @spec execution_system_prompt_slug() :: String.t()
   def execution_system_prompt_slug, do: "claude_execution_system_prompt"
 
-  @doc """
-  Literal default system prompt for the pr-review run. Empty — no
-  pr-stage system prompt exists yet; edit the `PromptTemplate` row at
-  `/prompts` to give the pr stage one.
-  """
+  @pr_system_prompt "You are addressing review feedback and CI failures on " <>
+                      "an existing pull request, autonomously and in a " <>
+                      "single turn. Push your fixes to the pull request's " <>
+                      "own branch — do not open a second pull request — " <>
+                      "then end by returning the result object through " <>
+                      "the StructuredOutput tool. "
+
+  @doc "Literal default system prompt for the pr-review run."
   @spec pr_system_prompt() :: String.t()
-  def pr_system_prompt, do: ""
+  def pr_system_prompt, do: @pr_system_prompt <> OutputContract.decision_guide(:pr)
 
   @doc "Slug of the `PromptTemplate` row holding the pr-review system prompt."
   @spec pr_system_prompt_slug() :: String.t()
   def pr_system_prompt_slug, do: "claude_pr_system_prompt"
 
   @doc """
-  JSON Schema (encoded string) passed as `--json-schema` for planning.
+  JSON Schema (encoded string) passed as `--json-schema` for `stage`.
 
   The runner's Claude Code omits `ExitPlanMode` from the headless tool
-  registry, so the plan/question is delivered via the injected
+  registry, and its final `result` field holds only the last assistant
+  turn, so every stage delivers its outcome through the injected
   `StructuredOutput` tool instead.
   """
+  @spec json_schema(OutputContract.stage()) :: String.t()
+  def json_schema(stage), do: OutputContract.json_schema(stage)
+
+  @doc "`json_schema/1` for the planning stage."
   @spec planning_json_schema() :: String.t()
-  def planning_json_schema do
-    Jason.encode!(%{
-      "type" => "object",
-      "properties" => %{
-        "decision" => %{
-          "type" => "string",
-          "enum" => ["plan", "question"],
-          "description" =>
-            ~s(Use "plan" when you have a complete implementation plan ) <>
-              ~s(ready for approval. Use "question" when you need input, a ) <>
-              ~s(decision, or clarification from the user before the plan ) <>
-              ~s(can be finalized.)
-        },
-        "plan" => %{
-          "type" => "string",
-          "description" =>
-            ~s(The full implementation plan in Markdown. Required when ) <>
-              ~s(decision is "plan".)
-        },
-        "questions" => %{
-          "type" => "array",
-          "items" => %{"type" => "string"},
-          "description" =>
-            ~s(One clarifying question per item. Required when decision ) <>
-              ~s(is "question".)
-        }
-      },
-      "required" => ["decision"]
-    })
-  end
+  def planning_json_schema, do: json_schema(:planning)
 
   @doc """
   Per-stage permission/CLI args for the `claude_code` template.
@@ -169,11 +156,15 @@ defmodule Camelot.Agents.ClaudeCodeDefaults do
         "--permission-mode",
         "acceptEdits",
         "--append-system-prompt",
-        "{{prompt:#{execution_system_prompt_slug()}}}"
+        "{{prompt:#{execution_system_prompt_slug()}}}",
+        "--json-schema",
+        json_schema(:executing)
       ],
       "pr" => [
         "--append-system-prompt",
-        "{{prompt:#{pr_system_prompt_slug()}}}"
+        "{{prompt:#{pr_system_prompt_slug()}}}",
+        "--json-schema",
+        json_schema(:pr)
       ]
     }
   end

@@ -20,7 +20,7 @@ defmodule Camelot.DocsTest do
 
       # Internal docs live flat under docs/ (not in a category folder), so
       # they are never globbed or published.
-      refute Enum.any?(slugs, &String.contains?(&1, "planning-output-contract"))
+      refute Enum.any?(slugs, &String.contains?(&1, "agent-output-contract"))
       refute Enum.any?(slugs, &String.contains?(&1, "session-adoption"))
     end
 

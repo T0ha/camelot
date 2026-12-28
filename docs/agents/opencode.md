@@ -105,11 +105,13 @@ opencode run --standalone --format json [stage args] \
   stage's system prompt (`opencode_planning_system_prompt`,
   `opencode_execution_system_prompt`, `opencode_pr_system_prompt`, all
   editable at `/prompts`) is prepended to it.
-- OpenCode has no schema flag either, so the planning system prompt
-  asks for a bare JSON `{"decision", "plan", "questions"}` object as
-  the final message. Camelot also accepts the object inside a code
-  fence or after a sentence. Otherwise it falls back to
-  question-phrase detection.
+- OpenCode has no schema flag either, so every stage's system prompt
+  asks for one bare JSON result object as the final message (planning:
+  `plan` | `question`; executing: `pr` | `question` | `blocked`; pr:
+  `done` | `question` | `blocked`). Camelot also accepts the object
+  inside a code fence or after a sentence. Anything else is no result
+  object, and the card waits for input. See
+  [the agent output contract](../agent-output-contract.md).
 
 | Stage | Stage args | Agent |
 |---|---|---|
@@ -192,9 +194,9 @@ MCP configuration is not passed to OpenCode yet.
 - **`opencode error: Model unavailable: opencode/<id>`**: the free
   model was retired. Pick another, and update the pinned list at
   `/agents`.
-- **The plan came back as plain text**: the model ignored the JSON
-  contract. Camelot falls back to question-phrase detection, so
-  re-running or choosing a stronger free model usually helps.
+- **"Agent finished without a valid result object"**: the model ignored
+  the JSON contract and answered in prose. Camelot never parses prose,
+  so re-running or choosing a stronger free model usually helps.
 
 ---
 

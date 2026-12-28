@@ -12,9 +12,11 @@ defmodule Camelot.Agents.OpenCodeSeedTest do
   alias Camelot.Projects.Project
   alias Camelot.Repo
   alias Camelot.Repo.Migrations.AddOpenCodeAgent
+  alias Camelot.Repo.Migrations.OpenCodeOutputContract
   alias Ecto.Adapters.SQL
 
   @migration "priv/repo/migrations/20261224120000_add_opencode_agent.exs"
+  @contract_migration "priv/repo/migrations/20261225120000_opencode_output_contract.exs"
 
   @slugs [
     "opencode_planning_system_prompt",
@@ -24,7 +26,18 @@ defmodule Camelot.Agents.OpenCodeSeedTest do
 
   setup_all do
     Code.ensure_loaded?(AddOpenCodeAgent) || Code.require_file(@migration)
+
+    Code.ensure_loaded?(OpenCodeOutputContract) ||
+      Code.require_file(@contract_migration)
+
     :ok
+  end
+
+  # Rolls both migrations back, newest first: `unseed/1` only deletes
+  # templates still holding the bodies `seed/1` wrote.
+  defp unseed_all do
+    OpenCodeOutputContract.revert(Repo)
+    AddOpenCodeAgent.unseed(Repo)
   end
 
   defp agent_rows, do: count("SELECT 1 FROM agents WHERE slug = 'opencode'", [])
@@ -37,6 +50,17 @@ defmodule Camelot.Agents.OpenCodeSeedTest do
   end
 
   defp count(sql, params), do: SQL.query!(Repo, sql, params).num_rows
+
+  defp body(slug) do
+    %{rows: [[body]]} =
+      SQL.query!(
+        Repo,
+        "SELECT body FROM prompt_templates WHERE slug = $1 AND project_id IS NULL AND user_id IS NULL",
+        [slug]
+      )
+
+    body
+  end
 
   describe "the migrated row" do
     test "matches OpenCodeDefaults" do
@@ -55,7 +79,6 @@ defmodule Camelot.Agents.OpenCodeSeedTest do
       assert agent.system_prompt_by_stage == OpenCodeDefaults.system_prompt_by_stage()
       assert agent.output_schema_by_stage == OpenCodeDefaults.output_schema_by_stage()
       assert agent.env_vars == OpenCodeDefaults.env_vars()
-      assert agent.question_phrases == OpenCodeDefaults.question_phrases()
       assert agent.runner_image == OpenCodeDefaults.runner_image()
       assert agent.required_credential_kinds == []
     end
@@ -77,6 +100,38 @@ defmodule Camelot.Agents.OpenCodeSeedTest do
   end
 
   describe "the migration" do
+    test "moves the prompts onto the result-object contract" do
+      unseed_all()
+      AddOpenCodeAgent.seed(Repo)
+
+      refute body(OpenCodeDefaults.execution_system_prompt_slug()) ==
+               OpenCodeDefaults.execution_system_prompt()
+
+      OpenCodeOutputContract.migrate(Repo)
+
+      assert body(OpenCodeDefaults.planning_system_prompt_slug()) ==
+               OpenCodeDefaults.planning_system_prompt()
+
+      assert body(OpenCodeDefaults.execution_system_prompt_slug()) ==
+               OpenCodeDefaults.execution_system_prompt()
+
+      assert body(OpenCodeDefaults.pr_system_prompt_slug()) ==
+               OpenCodeDefaults.pr_system_prompt()
+    end
+
+    test "leaves a hand-edited prompt alone" do
+      SQL.query!(
+        Repo,
+        "UPDATE prompt_templates SET body = 'mine' WHERE slug = $1 AND project_id IS NULL",
+        ["opencode_pr_system_prompt"]
+      )
+
+      OpenCodeOutputContract.revert(Repo)
+      OpenCodeOutputContract.migrate(Repo)
+
+      assert body("opencode_pr_system_prompt") == "mine"
+    end
+
     test "is idempotent" do
       assert :ok = AddOpenCodeAgent.seed(Repo)
       assert :ok = AddOpenCodeAgent.seed(Repo)
@@ -86,12 +141,13 @@ defmodule Camelot.Agents.OpenCodeSeedTest do
     end
 
     test "rolls back, and re-applies after a rollback" do
-      AddOpenCodeAgent.unseed(Repo)
+      unseed_all()
 
       assert agent_rows() == 0
       assert template_rows() == 0
 
       AddOpenCodeAgent.seed(Repo)
+      OpenCodeOutputContract.migrate(Repo)
 
       assert agent_rows() == 1
       assert template_rows() == 3
@@ -114,7 +170,7 @@ defmodule Camelot.Agents.OpenCodeSeedTest do
         ["opencode_pr_system_prompt"]
       )
 
-      AddOpenCodeAgent.unseed(Repo)
+      unseed_all()
 
       assert agent_rows() == 1
       assert template_rows() == 1
@@ -123,7 +179,7 @@ defmodule Camelot.Agents.OpenCodeSeedTest do
 
   describe "priv/repo/seeds.exs" do
     test "creates the row and templates once, however often it runs" do
-      AddOpenCodeAgent.unseed(Repo)
+      unseed_all()
 
       capture_io(fn ->
         Code.eval_file("priv/repo/seeds.exs")

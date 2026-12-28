@@ -40,8 +40,8 @@ on `base_args` still being exactly `["--quiet"]` so a hand-edited row at
 - **`exec`** — the non-interactive subcommand. Without it argv is parsed
   as options to the interactive TUI.
 - **`--json`** — the JSONL event stream the `:codex_jsonl` parser reads.
-  See [Output parsing](#output-parsing) below. Planning additionally
-  passes `--output-schema`; see [Planning output](#planning-output).
+  See [Output parsing](#output-parsing) below. Every stage additionally
+  passes `--output-schema`; see [Result object](#result-object).
 - **`--skip-git-repo-check`** — keeps a run outside a checkout (e.g. a
   bootstrap session) from aborting.
 - **`--color never`** — `session.output_log` stores stdout verbatim and
@@ -83,12 +83,9 @@ wrote, verbatim. There is no second stream to keep the prose in.
 
 **Only the last `agent_message` is the answer.** Codex emits its
 progress narration ("I'll trace the config path first…") as its own
-`agent_message` items *ahead* of the answer, so unlike Claude Code —
-where `assistant_texts` collects every turn because the plan may sit in
-one before the final result field — joining them here would prefix every
-plan with throat-clearing, and would push a clarifying question past the
-500-character ceiling `TaskRunner.planning_action/2` uses to recognise
-one. The full transcript remains in `session.output_log` either way.
+`agent_message` items *ahead* of the answer; under `--output-schema` the
+last one is the schema-validated result object. The full transcript
+remains in `session.output_log`.
 
 ## Sandbox posture
 
@@ -98,8 +95,8 @@ its posture explicitly in `permission_args_by_stage`:
 | Stage | Args |
 |---|---|
 | `planning` | `--sandbox read-only`, `--output-schema <path>` |
-| `executing` | `--dangerously-bypass-approvals-and-sandbox` |
-| `pr` | `--dangerously-bypass-approvals-and-sandbox` |
+| `executing` | `--dangerously-bypass-approvals-and-sandbox`, `--output-schema <path>` |
+| `pr` | `--dangerously-bypass-approvals-and-sandbox`, `--output-schema <path>` |
 
 The bypass is the documented posture for an *externally sandboxed*
 environment, which is what the Swarm and DockerEngine backends give it:
@@ -130,22 +127,21 @@ A CLI uses one channel or the other, never both: a row carrying the same
 text in `permission_args_by_stage` *and* `system_prompt_by_stage` would
 send it twice.
 
-## Planning output
+## Result object
 
-Planning runs under `--output-schema`, the analogue of the
-`--json-schema` contract `claude_code` has had since
-[planning-output-contract.md](planning-output-contract.md). The final
-message is then a validated object rather than prose:
+Every stage runs under `--output-schema`, the analogue of the
+`--json-schema` contract `claude_code` uses — see
+[agent-output-contract.md](agent-output-contract.md). The final message
+is then a validated object rather than prose:
 
 ```json
-{"decision": "plan", "plan": "## Implementation plan\n\n1. …", "questions": null}
+{"decision": "plan", "plan": "## Implementation plan\n\n1. …", "plan_file": null, "questions": null}
+{"decision": "pr", "pr_url": "https://github.com/acme/api/pull/42", "summary": "…", "questions": null, "reason": null}
 ```
 
 `OutputParser` surfaces it as `structured`, and
-`TaskRunner.planning_action/2` reads the decision directly through the
-same path Claude Code's structured output takes — no guessing whether
-prose is a plan or a question. `question_phrases` survives only as the
-fallback for a run whose structured decision is missing.
+`TaskRunner.result_action/3` routes on it through the same path Claude
+Code's structured output takes. Prose is never parsed.
 
 ### Strict mode
 
@@ -183,7 +179,7 @@ resolves to the path — so both halves stay editable at `/agents`.
 
 > **Deploy note.** The wrapper change ships in the runner image, so a
 > containerised install needs `runner-images` rebuilt and re-pulled
-> before planning runs can find the schema file.
+> before runs can find the schema file.
 
 ## Credentials
 

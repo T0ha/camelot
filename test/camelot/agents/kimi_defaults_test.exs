@@ -3,6 +3,7 @@ defmodule Camelot.Agents.KimiDefaultsTest do
 
   alias Camelot.Accounts.Credential
   alias Camelot.Agents.KimiDefaults
+  alias Camelot.Runtime.OutputContract
 
   describe "argv shape" do
     test "every run streams JSONL events" do
@@ -49,6 +50,16 @@ defmodule Camelot.Agents.KimiDefaultsTest do
       assert prompt =~ ~s("plan")
       assert prompt =~ ~s("questions")
       assert prompt =~ "no code fences"
+    end
+
+    test "execution and pr prompts spell out their result object" do
+      assert KimiDefaults.execution_system_prompt() =~
+               OutputContract.prompt_shape(:executing)
+
+      assert KimiDefaults.pr_system_prompt() =~
+               OutputContract.prompt_shape(:pr)
+
+      refute KimiDefaults.pr_system_prompt() =~ "last line"
     end
   end
 

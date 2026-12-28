@@ -57,22 +57,28 @@ defmodule Camelot.Agents.AntigravityDefaultsTest do
                "plan",
                "--dangerously-skip-permissions",
                "--json-schema",
-               AntigravityDefaults.planning_json_schema()
+               AntigravityDefaults.json_schema(:planning)
              ]
     end
 
-    test "executing and pr accept edits with no TTY to approve at" do
+    test "executing and pr accept edits and carry their result schema" do
       args = AntigravityDefaults.permission_args_by_stage()
-      expected = ["--mode", "accept-edits", "--dangerously-skip-permissions"]
 
-      assert args["executing"] == expected
-      assert args["pr"] == expected
+      for stage <- [:executing, :pr] do
+        assert args[Atom.to_string(stage)] == [
+                 "--mode",
+                 "accept-edits",
+                 "--dangerously-skip-permissions",
+                 "--json-schema",
+                 AntigravityDefaults.json_schema(stage)
+               ]
+      end
     end
   end
 
-  describe "planning_json_schema/0" do
+  describe "json_schema/1" do
     test "encodes the plan-or-question decision" do
-      schema = Jason.decode!(AntigravityDefaults.planning_json_schema())
+      schema = Jason.decode!(AntigravityDefaults.json_schema(:planning))
 
       assert schema["type"] == "object"
       assert schema["required"] == ["decision"]
@@ -112,9 +118,15 @@ defmodule Camelot.Agents.AntigravityDefaultsTest do
       assert AntigravityDefaults.execution_system_prompt() =~ "gh pr create"
       assert AntigravityDefaults.pr_system_prompt() =~ "pull request"
     end
-  end
 
-  test "question_phrases/0 recognises a clarifying question" do
-    assert "could you" in AntigravityDefaults.question_phrases()
+    test "execution and pr ask for the result object, not a trailing URL" do
+      for prompt <- [
+            AntigravityDefaults.execution_system_prompt(),
+            AntigravityDefaults.pr_system_prompt()
+          ] do
+        assert prompt =~ "result object"
+        refute prompt =~ "last line"
+      end
+    end
   end
 end
