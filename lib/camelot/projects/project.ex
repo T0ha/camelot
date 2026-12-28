@@ -27,6 +27,8 @@ defmodule Camelot.Projects.Project do
   postgres do
     table("projects")
     repo(Camelot.Repo)
+
+    identity_wheres_to_sql(unique_name: "status = 'active'")
   end
 
   attributes do
@@ -172,7 +174,9 @@ defmodule Camelot.Projects.Project do
   end
 
   identities do
-    identity(:unique_name, [:name])
+    identity :unique_name, [:name] do
+      where(expr(status == :active))
+    end
   end
 
   actions do

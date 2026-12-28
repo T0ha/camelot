@@ -300,6 +300,21 @@ defmodule Camelot.Projects.ProjectTest do
       assert user_id == user.id
     end
 
+    test "allows reusing the name of an archived project" do
+      name = "reusable-#{System.unique_integer([:positive])}"
+
+      {:ok, project} =
+        Ash.create(Project, %{name: name, path: "/tmp/reusable-old"})
+
+      assert {:ok, _archived} = Ash.update(project, %{}, action: :archive)
+
+      assert {:ok, replacement} =
+               Ash.create(Project, %{name: name, path: "/tmp/reusable-new"})
+
+      assert replacement.name == name
+      assert replacement.status == :active
+    end
+
     test "does not expose the hard destroy action" do
       refute Info.action(Project, :destroy)
     end

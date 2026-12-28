@@ -454,7 +454,7 @@ defmodule CamelotWeb.ProjectLiveTest do
         Ash.create(
           Project,
           %{
-            name: "delete-#{System.unique_integer()}",
+            name: "delete-#{System.unique_integer([:positive])}",
             path: "/tmp/delete"
           },
           actor: user
@@ -472,7 +472,105 @@ defmodule CamelotWeb.ProjectLiveTest do
       reloaded = Ash.get!(Project, project.id)
       assert reloaded.status == :archived
       refute html =~ project.name
-      refute html =~ "archived"
+      refute has_element?(view, "#delete-project-#{project.id}")
+
+      view |> element("#toggle-archived") |> render_click()
+      assert has_element?(view, "#delete-project-#{project.id}")
+      assert has_element?(view, "#projects .badge-ghost", "archived")
+    end
+
+    test "allows re-creating a deleted project with the same name", %{
+      conn: conn,
+      user: user
+    } do
+      name = "readd-#{System.unique_integer([:positive])}"
+
+      {:ok, project} =
+        Ash.create(Project, %{name: name, path: "/tmp/readd-old"}, actor: user)
+
+      {:ok, view, _html} = live(conn, ~p"/projects")
+
+      view
+      |> element("#delete-project-#{project.id}")
+      |> render_click()
+
+      {:ok, new_view, _html} = live(conn, ~p"/projects/new")
+
+      {:error, {:live_redirect, %{to: "/projects"}}} =
+        new_view
+        |> form("#project-form", %{"project" => %{"name" => name}})
+        |> render_submit()
+
+      statuses =
+        Project
+        |> Ash.Query.filter(name == ^name)
+        |> Ash.read!(authorize?: false)
+        |> Enum.map(& &1.status)
+        |> Enum.sort()
+
+      assert statuses == [:active, :archived]
+    end
+
+    test "archived projects can be restored from the edit form", %{
+      conn: conn,
+      user: user
+    } do
+      {:ok, project} =
+        Ash.create(
+          Project,
+          %{
+            name: "restore-#{System.unique_integer([:positive])}",
+            path: "/tmp/restore"
+          },
+          actor: user
+        )
+
+      Ash.update!(project, %{}, action: :archive)
+
+      {:ok, view, _html} = live(conn, ~p"/projects")
+      refute render(view) =~ project.name
+      view |> element("#toggle-archived") |> render_click()
+      assert render(view) =~ project.name
+
+      {:ok, edit_view, _html} = live(conn, ~p"/projects/#{project.id}/edit")
+
+      edit_view
+      |> form("#project-form", %{"project" => %{"status" => "active"}})
+      |> render_submit()
+
+      assert Ash.get!(Project, project.id).status == :active
+    end
+
+    test "does not archive a project outside the user's scope", %{conn: conn} do
+      other =
+        Ash.Seed.seed!(User, %{
+          email: "delete-other-#{System.unique_integer()}@x.com"
+        })
+
+      {:ok, project} =
+        Ash.create(
+          Project,
+          %{
+            name: "other-delete-#{System.unique_integer([:positive])}",
+            path: "/tmp/other-delete"
+          },
+          actor: other
+        )
+
+      {:ok, view, _html} = live(conn, ~p"/projects")
+
+      html = render_click(view, "delete", %{"id" => project.id})
+
+      assert html =~ "Project not found"
+      assert Ash.get!(Project, project.id).status == :active
+    end
+
+    test "shows a flash for a missing project instead of crashing", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/projects")
+
+      html = render_click(view, "delete", %{"id" => Ecto.UUID.generate()})
+
+      assert html =~ "Project not found"
     end
   end
 
