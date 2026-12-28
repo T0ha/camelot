@@ -27,6 +27,8 @@ defmodule Camelot.Projects.Project do
   postgres do
     table("projects")
     repo(Camelot.Repo)
+
+    identity_wheres_to_sql(unique_name: "status = 'active'")
   end
 
   attributes do
@@ -172,11 +174,13 @@ defmodule Camelot.Projects.Project do
   end
 
   identities do
-    identity(:unique_name, [:name])
+    identity :unique_name, [:name] do
+      where(expr(status == :active))
+    end
   end
 
   actions do
-    defaults([:read, :destroy])
+    defaults([:read])
 
     create :create do
       primary?(true)
@@ -230,6 +234,11 @@ defmodule Camelot.Projects.Project do
     end
 
     update :archive do
+      description(
+        "Soft-deletes the project by archiving it. Used for project " <>
+          "deletion so related rows such as memberships remain intact."
+      )
+
       change(set_attribute(:status, :archived))
     end
 

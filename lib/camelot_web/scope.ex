@@ -34,8 +34,9 @@ defmodule CamelotWeb.Scope do
   @doc """
   Filter a Project query to projects that have not been archived.
 
-  Meant for pickers that attach new records to a project; archived
-  projects stay visible on the project list and in existing records.
+  Used by pickers that attach new records to a project and by the
+  project list unless the user opts into showing archived projects.
+  Archived projects stay in the database for existing records.
   """
   @spec active_projects(queryable()) :: Ash.Query.t()
   def active_projects(query) do

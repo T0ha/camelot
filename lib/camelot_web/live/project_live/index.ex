@@ -20,6 +20,7 @@ defmodule CamelotWeb.ProjectLive.Index do
   alias CamelotWeb.Scope
   alias Phoenix.LiveView.Socket
 
+  require Ash.Query
   require Logger
 
   @impl true
@@ -30,6 +31,7 @@ defmodule CamelotWeb.ProjectLive.Index do
       socket
       |> assign(
         see_all: params["scope"] == "all",
+        show_archived: false,
         advanced_open?: false,
         cloud?: Runner.cloud?()
       )
@@ -93,12 +95,27 @@ defmodule CamelotWeb.ProjectLive.Index do
 
   @impl true
   def handle_event("delete", %{"id" => id}, socket) do
-    project = Ash.get!(Project, id)
-    Ash.destroy!(project)
+    case fetch_scoped_project(socket, id) do
+      {:ok, %Project{} = project} ->
+        archive_project(socket, project)
 
+      {:ok, nil} ->
+        {:noreply, put_flash(socket, :error, "Project not found")}
+
+      {:error, error} ->
+        Logger.error("Failed to load project for deletion",
+          project_id: id,
+          reason: inspect(error)
+        )
+
+        {:noreply, put_flash(socket, :error, "Couldn't delete project")}
+    end
+  end
+
+  def handle_event("toggle_archived", _params, socket) do
     {:noreply,
      socket
-     |> put_flash(:info, "Project deleted")
+     |> assign(show_archived: !socket.assigns.show_archived)
      |> load_projects()}
   end
 
@@ -202,6 +219,37 @@ defmodule CamelotWeb.ProjectLive.Index do
     end
   end
 
+  defp archive_project(socket, project) do
+    actor = socket.assigns.current_user
+
+    case Ash.update(project, %{}, action: :archive, actor: actor) do
+      {:ok, _project} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Project deleted")
+         |> load_projects()}
+
+      {:error, error} ->
+        Logger.error("Failed to archive project",
+          project_id: project.id,
+          reason: inspect(error)
+        )
+
+        {:noreply, put_flash(socket, :error, "Couldn't delete project")}
+    end
+  end
+
+  defp fetch_scoped_project(socket, id) do
+    Project
+    |> Scope.maybe_scope(
+      socket.assigns.current_user,
+      socket.assigns.see_all,
+      &Scope.scope_projects/2
+    )
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.read_one()
+  end
+
   defp load_projects(socket) do
     projects =
       Project
@@ -210,10 +258,20 @@ defmodule CamelotWeb.ProjectLive.Index do
         socket.assigns.see_all,
         &Scope.scope_projects/2
       )
+      |> maybe_include_archived(socket.assigns.show_archived)
       |> Ash.read!()
 
     assign(socket, projects: projects)
   end
+
+  defp maybe_include_archived(projects, true), do: projects
+
+  defp maybe_include_archived(projects, false) do
+    Scope.active_projects(projects)
+  end
+
+  defp archived_toggle_label(true), do: "Hide archived"
+  defp archived_toggle_label(false), do: "Show archived"
 
   defp project_create_params do
     %{
@@ -621,6 +679,13 @@ defmodule CamelotWeb.ProjectLive.Index do
           >
             Showing: <span class="font-bold">{if @see_all, do: "All", else: "Mine"}</span>
           </button>
+          <button
+            id="toggle-archived"
+            phx-click="toggle_archived"
+            class="btn btn-ghost btn-sm"
+          >
+            {archived_toggle_label(@show_archived)}
+          </button>
           <.link
             navigate={~p"/projects/new"}
             class="btn btn-primary"
@@ -832,6 +897,7 @@ defmodule CamelotWeb.ProjectLive.Index do
           </:action>
           <:action :let={project}>
             <.link
+              id={"delete-project-#{project.id}"}
               phx-click={JS.push("delete", value: %{id: project.id})}
               data-confirm="Are you sure?"
             >
