@@ -11,6 +11,12 @@ Camelot AI is the one of these five that waits for you to approve the
 plan on the GitHub issue before any code is written, and runs each
 agent in its own container.
 
+Camelot AI Cloud is free during beta and starts with **Sign in with GitHub** at
+[app.camelotai.tech](https://app.camelotai.tech/sign-in?utm_source=docs&utm_medium=content&utm_campaign=background-agents&utm_content=compare)
+(the planned price after beta is $20 per user per month, 2 tasks in parallel,
+models on your own subscription). Hosting it yourself? See
+[Cluster runners](../self-hosting/cluster-runners.md).
+
 | | Camelot AI | Pi | OMP | OpenRig | Vibe Kanban |
 |---|---|---|---|---|---|
 | **What it runs on** | A web app: Camelot AI Cloud (EU and US) or your own servers; each agent runs in a Docker container ([landing](https://camelotai.tech/)) | A terminal CLI on macOS, Linux or Windows, Node.js 22.19+ ([README](https://github.com/earendil-works/pi/blob/main/README.md)) | A terminal CLI on macOS, Linux or Windows, a prebuilt binary or Bun 1.4.4+ ([README](https://github.com/can1357/oh-my-pi/blob/main/README.md)) | A local daemon, CLI and terminal UI built on tmux, macOS or Linux (WSL2 on Windows) ([README](https://github.com/mvschwarz/openrig/blob/main/README.md)) | A local web app started with `npx vibe-kanban` ([README](https://github.com/BloopAI/vibe-kanban/blob/main/README.md)) |
@@ -40,5 +46,10 @@ agent in its own container.
 The plan is approved on the GitHub issue before code is written,
 every run gets its own container, and scheduling works around your
 usage limit.
+
+Camelot AI Cloud is free during beta and starts with **Sign in with GitHub** at
+[app.camelotai.tech](https://app.camelotai.tech/sign-in?utm_source=docs&utm_medium=content&utm_campaign=background-agents&utm_content=compare)
+(the planned price after beta is $20 per user per month, 2 tasks in parallel,
+models on your own subscription).
 
 Checked on 15 December 2026.
