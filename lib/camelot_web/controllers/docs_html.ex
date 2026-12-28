@@ -55,6 +55,15 @@ defmodule CamelotWeb.DocsHTML do
 
       <footer class="border-t border-base-300 bg-base-200 px-4 py-4 text-center text-sm">
         <a href="https://camelotai.tech/" class="link">Camelot AI</a>
+        <span aria-hidden="true">·</span>
+        <a
+          href="https://ko-fi.com/war1and"
+          target="_blank"
+          rel="noopener"
+          class="link"
+        >
+          Support the author on Ko-fi
+        </a>
       </footer>
     </div>
     """

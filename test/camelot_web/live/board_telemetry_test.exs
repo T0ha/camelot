@@ -41,7 +41,10 @@ defmodule CamelotWeb.BoardTelemetryTest do
     assert %{properties: %{reason: :no_project}} = captured_block(ctx.user.id)
   end
 
+  # Only an install with no keyless agent can leave a user with no
+  # pickable agent at all.
   test "opening the modal with no API key for any agent reports it", ctx do
+    Ash.destroy!(agent!("opencode"))
     project!(ctx.user)
 
     {:ok, view, _html} = live(ctx.conn, ~p"/")
@@ -55,6 +58,7 @@ defmodule CamelotWeb.BoardTelemetryTest do
   # would make the funnel's denominator the number of clicks rather
   # than the number of users who hit it.
   test "the same dead end is reported once per session", ctx do
+    Ash.destroy!(agent!("opencode"))
     project!(ctx.user)
 
     {:ok, view, _html} = live(ctx.conn, ~p"/")
@@ -64,6 +68,16 @@ defmodule CamelotWeb.BoardTelemetryTest do
     view |> element("button", "New Task") |> render_click()
 
     assert [_one] = all_blocks(ctx.user.id)
+  end
+
+  test "a user with no key is not blocked while OpenCode is offered", ctx do
+    project!(ctx.user)
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/")
+
+    view |> element("button", "New Task") |> render_click()
+
+    assert all_blocks(ctx.user.id) == []
   end
 
   test "a fully equipped user is not counted as blocked", ctx do

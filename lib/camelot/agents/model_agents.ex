@@ -6,8 +6,6 @@ defmodule Camelot.Agents.ModelAgents do
   alias Camelot.Agents.Agent
   alias Camelot.Agents.ModelDiscovery
 
-  require Ash.Query
-
   @doc """
   Every agent (sorted by slug) paired with the models it offers
   `user_id`. Agents offering no models are omitted.

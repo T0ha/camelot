@@ -13,6 +13,7 @@ base/                    debian + asdf + nodejs (default) + git + gh + tini + en
  ├─ codex/               + codex CLI
  ├─ agy/                 + Google Antigravity CLI (agy)
  ├─ kimi/                + kimi-code CLI (on its own node, see below)
+ ├─ opencode/            + OpenCode CLI + managed config (keyless, see below)
  ├─ elixir/              FROM claude — adds elixir+erlang asdf plugins
  ├─ python/              FROM claude — adds python + uv
  └─ polyglot/            FROM base — everything, big and slow
@@ -54,6 +55,21 @@ node (`KIMI_NODEJS_VERSION`) with asdf, installs the pinned CLI
 node — the base, and every other stack, keeps its baseline node. The
 image also bakes `/opt/agent-cli/kimi/planning-agent.md`, the
 read-only (`Read`/`Glob`/`Grep`) agent file planning runs load.
+
+## OpenCode's managed config
+
+`opencode/Dockerfile` installs the pinned `@opencode/cli` npm package
+(`OPENCODE_VERSION`) under `/opt/agent-cli`. Its postinstall copies the
+native binary for the build platform, so scripts must run. The image
+also bakes `/opt/agent-cli/opencode/opencode.json`. That config makes
+every permission an explicit `allow` or `deny` (never `ask`), denies
+the `question` tool and defines the read-only `camelot-plan` agent that
+planning runs select with `--agent`. `OPENCODE_CONFIG_DIR`,
+`OPENCODE_DISABLE_PROJECT_CONFIG=1` and `OPENCODE_DISABLE_AUTOUPDATE=1`
+are set in the image, so a cloned repo's own `opencode.json`, plugins
+and agents are ignored. OpenCode runs free models with no key, so
+`entrypoint.sh` and `exec-wrapper.sh` need no OpenCode wiring. See
+`docs/agents/opencode.md`.
 
 ## Multi-arch
 

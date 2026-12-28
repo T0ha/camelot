@@ -23,6 +23,7 @@ defmodule CamelotWeb.AgentLive.Index do
     {"Codex JSONL", "codex_jsonl"},
     {"Antigravity JSON", "antigravity_json"},
     {"Kimi JSONL", "kimi_jsonl"},
+    {"OpenCode JSONL", "opencode_jsonl"},
     {"Raw Text", "raw_text"}
   ]
 

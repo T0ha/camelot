@@ -84,7 +84,9 @@ defmodule CamelotWeb.BoardGatingTest do
       assert html =~ "Board"
     end
 
-    test "sees every agent disabled and labelled", %{conn: conn} do
+    # Only an install with no keyless agent leaves nothing to pick.
+    test "sees every keyed agent disabled and labelled", %{conn: conn} do
+      Ash.destroy!(agent!("opencode"))
       {:ok, view, _html} = live(conn, ~p"/")
 
       render_click(view, "open_new_task")
@@ -147,6 +149,69 @@ defmodule CamelotWeb.BoardGatingTest do
       # than retype the task.
       assert html =~ title
       assert html =~ @open_modal
+    end
+  end
+
+  describe "a user with a project and no credential at all, picking OpenCode" do
+    setup %{user: user} do
+      %{project: project!(user)}
+    end
+
+    test "sees OpenCode enabled and unlabelled", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      render_click(view, "open_new_task")
+      html = view |> element("#new-task-form") |> render()
+
+      assert html =~ ~s(value="#{agent!("opencode").id}")
+      refute html =~ "OpenCode — API key absent"
+      refute html =~ "No agent CLI has an API key yet"
+      assert html =~ "Claude Code — API key absent"
+    end
+
+    test "selecting it names no missing credential", %{conn: conn, project: project} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      render_click(view, "open_new_task")
+
+      html =
+        view
+        |> form("#new-task-form", %{
+          "task" => %{
+            "title" => "keyless",
+            "project_id" => project.id,
+            "agent_id" => agent!("opencode").id
+          }
+        })
+        |> render_change()
+
+      refute html =~ "OpenCode needs a"
+    end
+
+    test "creates the task on the agent default model", %{
+      conn: conn,
+      project: project,
+      user: user
+    } do
+      title = "keyless-#{System.unique_integer([:positive])}"
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      render_click(view, "open_new_task")
+
+      view
+      |> form("#new-task-form", %{
+        "task" => %{
+          "title" => title,
+          "project_id" => project.id,
+          "agent_id" => agent!("opencode").id
+        }
+      })
+      |> render_submit()
+
+      task = Task |> Ash.Query.filter(title == ^title) |> Ash.read_one!()
+      assert task.agent_id == agent!("opencode").id
+      assert task.creator_id == user.id
+      assert Credential |> Ash.Query.filter(user_id == ^user.id) |> Ash.read!() == []
     end
   end
 

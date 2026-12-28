@@ -34,6 +34,7 @@ defmodule CamelotWeb.OnboardingComponents do
     claude_token: """
     The key your agents use: a Claude, OpenAI or Kimi key. It's
     encrypted at rest and only ever shipped to the cluster as a secret.
+    OpenCode's free models need no key at all.
     """,
     project: """
     Point Camelot at a GitHub repository. Name and repository are all

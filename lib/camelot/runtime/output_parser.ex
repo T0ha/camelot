@@ -20,6 +20,13 @@ defmodule Camelot.Runtime.OutputParser do
     `tool`), interleaved with whatever the CLI and its `Bash` tool
     wrote to stderr. The last assistant `content` is the result; a
     JSON decision object in it is surfaced as `structured`.
+  - `:opencode_jsonl` expects the `opencode run --format json` event
+    stream: `type`-tagged JSON lines (`step_start`, `text`,
+    `tool_use`, `step_finish`, `error`), possibly surrounded by runner
+    log lines. Every `text` part is an assistant turn and the last one
+    is the result; a JSON decision object in it is surfaced as
+    `structured`. Cost and tokens are summed across `step_finish`
+    events, and any `error` event fails the run.
   - `:raw_text` passes the buffer through unchanged.
   """
 
@@ -27,6 +34,7 @@ defmodule Camelot.Runtime.OutputParser do
           :claude_code_json
           | :codex_jsonl
           | :kimi_jsonl
+          | :opencode_jsonl
           | :antigravity_json
           | :raw_text
 
@@ -87,6 +95,13 @@ defmodule Camelot.Runtime.OutputParser do
       {[], {:usage, message}} -> {:error, "kimi error: " <> message}
       {[], :none} when events == [] -> {:error, "no JSON object found in output"}
       {texts, _error} -> {:ok, kimi_result(texts)}
+    end
+  end
+
+  def parse(:opencode_jsonl, buffer) do
+    case decode_lines(buffer) do
+      [] -> {:error, "no JSON object found in output"}
+      events -> from_opencode_events(events)
     end
   end
 
@@ -495,17 +510,126 @@ defmodule Camelot.Runtime.OutputParser do
       num_turns: nil,
       usage: nil,
       permission_denials: [],
-      structured: kimi_structured(final),
+      structured: bare_decision(final),
       assistant_texts: texts
     }
   end
 
-  # Kimi has no schema flag, so the planning prompt asks for a bare JSON
+  # OpenCode stops the run at the first `error` event, so any error
+  # fails it, even after interim text.
+  defp from_opencode_events(events) do
+    case Enum.find(events, &opencode_event?(&1, "error")) do
+      nil -> {:ok, opencode_result(events)}
+      error -> {:error, "opencode error: " <> opencode_error_message(error["error"])}
+    end
+  end
+
+  defp opencode_result(events) do
+    texts = opencode_texts(events)
+    steps = Enum.filter(events, &opencode_event?(&1, "step_finish"))
+    final = List.last(texts) || ""
+
+    %{
+      result_text: final,
+      cost_usd: opencode_cost(steps),
+      duration_ms: opencode_duration_ms(events),
+      duration_api_ms: nil,
+      num_turns: opencode_num_turns(steps),
+      usage: opencode_usage(steps),
+      permission_denials: [],
+      structured: bare_decision(final),
+      assistant_texts: texts
+    }
+  end
+
+  # A text part may be re-emitted as it streams; keep each part once,
+  # in its final form, at the place it last appeared.
+  defp opencode_texts(events) do
+    events
+    |> Enum.filter(&opencode_event?(&1, "text"))
+    |> Enum.flat_map(&opencode_text_part/1)
+    |> Enum.reverse()
+    |> Enum.uniq_by(fn {id, _text} -> id end)
+    |> Enum.reverse()
+    |> Enum.map(fn {_id, text} -> String.trim(text) end)
+    |> Enum.reject(&(&1 == ""))
+  end
+
+  defp opencode_text_part(%{"part" => %{"synthetic" => true}}), do: []
+
+  defp opencode_text_part(%{"part" => %{"text" => "" <> text} = part}) do
+    [{Map.get(part, "id", make_ref()), text}]
+  end
+
+  defp opencode_text_part(_event), do: []
+
+  defp opencode_cost([]), do: nil
+
+  defp opencode_cost(steps) do
+    Enum.reduce(steps, 0.0, fn step, sum -> sum + number_or_zero(get_in(step, ["part", "cost"])) end)
+  end
+
+  defp opencode_num_turns([]), do: nil
+  defp opencode_num_turns(steps), do: length(steps)
+
+  @opencode_token_keys [
+    {"input_tokens", ["input"]},
+    {"output_tokens", ["output"]},
+    {"reasoning_tokens", ["reasoning"]},
+    {"cache_read_input_tokens", ["cache", "read"]},
+    {"cache_creation_input_tokens", ["cache", "write"]}
+  ]
+
+  # Named like Claude Code's usage map, so the task page's token line
+  # reads it unchanged.
+  defp opencode_usage([]), do: nil
+
+  defp opencode_usage(steps) do
+    tokens = Enum.map(steps, &(get_in(&1, ["part", "tokens"]) || %{}))
+
+    Map.new(@opencode_token_keys, fn {key, path} ->
+      {key, Enum.reduce(tokens, 0, &(number_or_zero(get_in(&1, path)) + &2))}
+    end)
+  end
+
+  defp opencode_duration_ms(events) do
+    case Enum.flat_map(events, &opencode_timestamp/1) do
+      [] -> nil
+      stamps -> Enum.max(stamps) - Enum.min(stamps)
+    end
+  end
+
+  defp opencode_timestamp(%{"timestamp" => stamp}) when is_integer(stamp), do: [stamp]
+  defp opencode_timestamp(_event), do: []
+
+  defp number_or_zero(value) when is_number(value), do: value
+  defp number_or_zero(_value), do: 0
+
+  # 2.5.1 writes `{"type": …, "message": …}` for its own errors (an
+  # unknown model or agent) and the provider's
+  # `{"name": …, "data": {"message": …, "statusCode": …}}` for an API
+  # failure such as a free-tier 429.
+  defp opencode_error_message(%{"name" => name, "data" => %{"message" => "" <> message} = data}) do
+    "#{name}#{opencode_status(data["statusCode"])}: #{message}"
+  end
+
+  defp opencode_error_message(%{"message" => "" <> message}) when message != "", do: message
+  defp opencode_error_message(%{"name" => "" <> name}), do: name
+  defp opencode_error_message(%{"type" => "" <> type}), do: type
+  defp opencode_error_message(_error), do: "the run failed without a reason"
+
+  defp opencode_status(code) when is_integer(code), do: " (#{code})"
+  defp opencode_status(_code), do: ""
+
+  defp opencode_event?(%{"type" => type}, type), do: true
+  defp opencode_event?(_event, _type), do: false
+
+  # Kimi and OpenCode have no schema flag, so the planning prompt asks for a bare JSON
   # object. Models still sometimes fence it or lead with a sentence, so
   # the answer is tried as-is, unfenced, then as its outermost `{…}`;
   # only an object carrying `decision` counts, anything else is left to
   # the question-phrase fallback.
-  defp kimi_structured(text) do
+  defp bare_decision(text) do
     Enum.find_value([text, unfence(text), outermost_object(text)], &decision_object/1)
   end
 
